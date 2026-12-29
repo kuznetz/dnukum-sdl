@@ -1,0 +1,4 @@
+/* .exe icon resource (Explorer, taskbar) — modeled after civ-sdl.
+ * The .ico path is relative to this file. IDI_ICON1 is the resource name;
+ * it is also used to extract the icon into the SDL window (sdl_app.cpp). */
+IDI_ICON1 ICON "icon.ico"

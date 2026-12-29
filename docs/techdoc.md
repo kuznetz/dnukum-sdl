@@ -1,0 +1,194 @@
+# DNukum remake (C++20 + SDL3)
+
+A native SDL3 remake of the Duke Nukem 1992 engine: separate `platform`, `renderer`,
+`game`, `world`, `data` layers, ready resource loaders, and a main loop that reproduces
+the original `DN1.EXE` game logic without DOS emulation and without a runtime
+dependency on an external DOS runtime.
+
+## Structure
+
+- `src/main.cpp` — entry point: argument parsing, `SdlApp`, `Game`, run.
+- `src/platform/` — SDL3: window/renderer (`sdl_app`), 144.226 Hz tick clock and
+  frame pacing (`clock`), events → PC scan codes and `InputState` (`input`),
+  PC-speaker audio thread (`audio`, `speaker_synth`).
+- `src/renderer/` — 16-color palette (`palette`), atlas assembly from
+  `SpriteSet` (`atlas`), loading atlases into `SDL_Texture` (`texture_store`),
+  drawing API and frame composition (`renderer`).
+- `src/loaders/` — game file loaders: levels (`worldal1..c`), sprite sets,
+  sound banks (`duke1`, `duke1-b`), full-screen images (`dn`, `credits`),
+  `KEYS`, `SPEED`, `HIGHS`, demos, `ResourceDir` facade.
+- `src/world/` — restored original memory model: DGROUP addresses, world
+  geometry, `WorldState` and typed entity tables
+  (`world.hpp`, `state.hpp`, `entities.hpp`).
+- `src/data/` — tables and constants moved from the EXE: `tables.hpp`,
+  `object_codes.hpp` (codes `0x3000..0x3059`), `sound_tables.hpp`,
+  `menu_texts.hpp`, `scores_texts.hpp`, `save_texts.hpp` (M10 dialogs),
+  `secret_texts.hpp` (M12 secret screens: "Secret Tip" and stage notes).
+- `src/game/` — session state machine and logic: `game` (main loop),
+  `boot`, `player`, `player_draw`, `collision`, `camera`, `projectiles`,
+  `objects`/`objects_m6`/`objects_far_m6`/`objects_far_m12`, `spawn`, `level`,
+  `hud`, `demo`, `menu`, `scores`, `save` (M10 save/load),
+  `screens.hpp`, `sound`, `hooks`.
+- `src/tests/m4_sim.cpp` — console checks without an SDL window (headless).
+- `CMakeLists.txt` — targets `duke_remake` and `duke_remake_tests`.
+- Build: CMake (Visual Studio 17 2022, x64).
+
+## Build
+
+Requirements: CMake 3.20+, VS 2022 x64, static SDL3
+(`include/SDL3/SDL.h`, `lib/SDL3-static.lib`/`SDL3-staticd.lib`).
+The SDL3 prefix is set with `-DSDL3_DIR` or the `SDL3_DIR` environment variable,
+defaulting to `C:/Develop/CPPLIBS/build`.
+
+```
+remake-build.cmd           :: Release -> build\remake-release\duke_remake.exe
+remake-build.cmd debug     :: Debug   -> build\remake-debug\duke_remake.exe
+remake-build.cmd clean     :: remove both build directories
+```
+
+`duke_remake.exe` and `duke_remake_tests.exe` are built in the same build
+directory.
+
+## Running
+
+Working directory — the repository root: resources are searched in `original`
+by default. Arguments (`duke_remake --help`):
+
+- `--res <dir>` — directory with episode resources (`*.dn1..*.dn3`), default
+  `original`.
+- `--episode <1|2|3>` — episode number (suffix `.dn1`/`.dn2`/`.dn3`),
+  default `1`.
+- `--level <N>` — auto-start level 1..12 (skip the menu; the stage `ds:0x02FA`
+  is chosen by `stage_for_level()` in `src/game/level.cpp`).
+  Used for object diagnostics.
+- `--frames <N>` — exit after N rendered frames (0 = unlimited).
+- `--quiet` — do not print the `Boot` summary.
+- `--camera <x> <y>` — starting camera in original X/Y units (diagnostics).
+- `--screenshot <file.bmp>` — save the frame to BMP (diagnostics/golden tests).
+- `--play` — straight to `Playing` (level 1), skip the menu.
+- `--menu-screen <name>` — open a screen directly, without key navigation:
+  `title`, `main`, `credits`, `story`, `story2`..`story5`, `ordering`,
+  `ordering2`, `nodemo`, `quit`, `highscores`, `nameentry`, `gameover`,
+  `quitdialog`, `transition`; M10: `pause`, `hint`, `sound`, `help`,
+  `helphighscores`, `saveslot`, `saveresult`, `savefail`, `savelimit`,
+  `restart`, `gamesetup`, `restore`, `notfound`; M12: `instructions`,
+  `keyremap`, `secrettip`, `secretnotes` (`secretnotes<N>` — stage N notes).
+
+By default, after `Boot` the menu (`Main`) opens. The window is resizable,
+initial size 1280×960 (×4 of the logical 320×200, 4:3); integer scaling,
+nearest, with letterbox; logical coordinate system — `320×200`.
+
+## Controls
+
+- Arrows — movement (Up/Down/Left/Right).
+- `Alt` — fire, `Ctrl` — jump (defaults; if `KEYS.DNx` is present, the layout
+  is taken from the file).
+- `,` / `.` — decrease/increase game speed (like `ds:0x0643`/`ds:0xD148`,
+  range `0..8`).
+- `P` — pause ("Game PAUSED.", `sub_21ad2`); `H` — hint toggle
+  ("Hint toggle", `sub_219d0`); `S` — sound on/off ("Sound toggle",
+  `sub_21938`); `F1` — help menu (`S`ave / `I`nstructions / `G`ame Setup /
+  `H`igh scores / `F10` Restart Level, `sub_10cee`); `F10` — confirm
+  Restart Level on main levels (`sub_21dc6`).
+- `Esc` or `Q` (in game) — quit confirmation dialog (`sub_245fe`).
+- In the menu — hotkeys: `S`tart (or Enter/Space), `R`estore (slot selection
+  1–9, reads `saved?.dn1`), `I`nstructions, `O`rdering, `G`ame setup,
+  `H`igh scores, `P`reviews, `V`iew user demo, `T`itle screen, `C`redits,
+  `Q`uit to DOS.
+- Saving — `F1` → `S` (only in main hallways — odd stages): slot selection
+  1–9 → `savedN.dn1` in the resources directory; the temporary `savedT.dn1`
+  is updated at session start and on entering a hallway level, and is used
+  after Game Over / Restart Level.
+- Closing the window ends the application in any state.
+
+## Resources
+
+The `--res` directory must contain the episode files with the `.dn1`/`.dn2`/`.dn3`
+suffix (names as in the EXE string table):
+
+- graphics: `border`, `font1`, `font2`, `numbers`, `object0..2`, `man0..3`,
+  `back0..3`, `solid0..3`, `anim0..5`, `drop0..13`, `dn`, `credits`, `duke`,
+  `badguy`, `end`;
+- levels: `worldal1`..`worldal9`, `worldala`, `worldalb`, `worldalc`;
+- sound: `duke1`, `duke1-b`;
+- optional: `keys`, `speed`, `highs`, `my_demo`, `userdemo` (when
+  absent, default values/empty buffers are used).
+
+The original episode files are not included in the repository.
+
+## Tests and verification
+
+`duke_remake_tests` (headless, no window):
+
+- `--scenario <fall|left|right|jump|walkjump|fire> [--idle N] [--full]` —
+  frame-by-frame player physics run (line format compatible with DGROUP
+  dumps of the original for comparison).
+- `--dump <file>` — dump of the entity tables and far-handlers after `spawn`,
+  self-check against the original map.
+- `--sound-check` — PC-speaker scheduler (note durations, meander).
+- `--demo-check` — demo record/playback, buffer limits.
+- `--menu-check` — menu state machine, palette fades, yes/no dialog.
+- `--m9-check` — high scores/name entry, level transitions, death and Game Over.
+- `--m10-check` — slot names and scan codes, save round-trip
+  (`serialize`/`deserialize` + `restore_slot`: player/camera/score/map/
+  tables/flags), reset of hint flags when hint mode is off.
+- `--m11-check` — demo format (`[uint16 limit][0x4268]`), record/playback,
+  buffer limits, `HIGHS.DNx`.
+- `--m12-check` — all 12 levels of episode 1 and drop-background pairs, the
+  stage table `ds:0x03A4`, secret screens (`data/secret_texts.hpp`: 12 "Secret Tip"
+  and stage notes `sub_1ba88`, request from handlers `secret_request`),
+  Instructions/KeyRemap, `KEYS.DNx` (write/read, remap) and the full cycle
+  without SDL: "menu → game start → session end (record, name, `HIGHS.DNx`) →
+  menu → quit".
+- `--res <dir>` and `--level <N>` — resources directory and level number.
+
+Golden frames (comparison against VGA dumps of the recompiled port):
+
+```
+duke_remake.exe --res original --menu-screen main --frames 1 --screenshot main.bmp
+duke_remake.exe --res original --menu-screen transition --frames 2 --screenshot trans.bmp
+duke_remake.exe --res original --play --frames 120 --screenshot play.bmp
+```
+
+## Status
+
+- Contour 1 (`Boot` + `Playing`), M0–M7 — done: rendering from atlases,
+  `speed+9` tick 144.226 Hz pacing, player/physics/camera, spawn and all level
+  far-handlers, weapons/projectiles, effects, HUD, PC-speaker sound.
+- Contour 2, M8 (menu and frontend) — done (including `CONTINUE` and `Game Setup`
+  from M10).
+- Contour 2, M9 (level transitions, death, Game Over, high scores) — done
+  (`savedT.dn1` restore after Game Over — M10); screens verified
+  pixel-for-pixel against the decompilation reconstruction (`--m9-check`,
+  `--menu-screen highscores|nameentry|gameover|quitdialog`).
+- Contour 2, M10 (pause, hints/sound, help menu, save/load) —
+  done: `game/save.{hpp,cpp}` ("DKSV" v1 format, episode/level tag),
+  `saved1..saved9` and `savedT` (`saved?.dn1`), restore from the menu (`R`),
+  after Game Over (ENTER) and F10 → Y, dialogs `Paused`/`HintToggle`/
+  `SoundToggle`/`HelpMenu`/`GameSetup`/`RestoreSlot`/`SaveNotFound`
+  (`--m10-check`); `J`/`K` in Game Setup (joystick/key remapping) —
+  outside M10.
+- Contour 2, M11 (demo modes and high scores) — done: demo file format
+  (`[uint16 limit][0x4268]`), `USERDEMO.DNx`/`MY_DEMO.DNx`, limits/cursor,
+  demo B stage `0x14`, `HIGHS.DNx` (`sub_226fb`), `--m11-check`.
+- Contour 2, M12 (full cycle, episode 1 parity) — done: 21 stages and 12
+  levels with per-stage backgrounds, secret screens (`SecretDialog`:
+  `sub_21778..sub_223f9`, notes `sub_1ba88`), `Instructions`/`KeyRemap` with
+  `KEYS.DNx` writing, episode completion (`ds:0xC293`), `--m12-check`;
+  secret frames verified pixel-for-pixel.
+- Episodes 2–3 (M13) — planned.
+
+## Code working rules
+
+- The logic is deterministic: a frame is a function of `WorldState` and
+  `InputState`, with no reading of real time and no dependence on the order
+  of SDL events.
+- `game` has no direct SDL calls and no "magic" `0xXXXX` addresses — only
+  `WorldState` fields and constants from `world.hpp`/`data`.
+- In `world.hpp`, fields and constants keep a comment with the DGROUP address
+  and a confidence status (`[code]`/`[card]`/`[?]`).
+- The renderer does not change game state and is called only in the draw phase.
+- A missing resource format is solved by fixing the loader (`src/loaders`),
+  not by a band-aid on top.
+- Debugging uses debug-mcp (`internalConsole`, no `preLaunchTask`,
+  Win32 exceptions `always`).
