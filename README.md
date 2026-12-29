@@ -1,7 +1,20 @@
 # DNukum SDL
 
-A native remake of the Duke Nukem 1992, with modern engine,
+A native remake of the Duke Nukem 1991, with modern engine,
 replicating the original game logic without DOS emulation.
+
+## New Features
+
+Current version only replicating the original, the following is planned:
+ - Saving at any time
+ - Full gamepad support
+ - Localization support
+ - Increasing FPS from the original 15 to 60 (x4 scale mod, optional)
+ - Replacing PC Speaker sound output with OPL3 (optional)
+
+## How to use
+
+Create subdirectory `original` and place original files from ep1 into.
 
 ## Disclaimer
 

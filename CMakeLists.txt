@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(duke_remake LANGUAGES CXX)
+project(dnukum-sdl LANGUAGES CXX)
 
 if(WIN32)
-    # The icon resource (remake/icon/icon.rc) is compiled by rc.exe; the RC
+    # The icon resource (icon/icon.rc) is compiled by rc.exe; the RC
     # language must be enabled explicitly because project() declares CXX only.
     enable_language(RC)
 endif()
@@ -12,21 +12,21 @@ endif()
 # Duke Nukem 1 remake: native C++20 + SDL3.
 #
 # Sources:
-#   remake/src/main.cpp        - entry point
-#   remake/src/platform        - SDL3 app, clock
-#   remake/src/renderer        - palette, atlas, texture_store, renderer (M1)
-#   remake/src/game            - Boot (M0), game loop
-#   remake/src/data            - tables moved from world.hpp / EXE
-#   remake/src/loaders         - resource loaders (ready)
-#   remake/src/world           - restored world structures (world.hpp)
+#   src/main.cpp        - entry point
+#   src/platform        - SDL3 app, clock
+#   src/renderer        - palette, atlas, texture_store, renderer (M1)
+#   src/game            - Boot (M0), game loop
+#   src/data            - tables moved from world.hpp / EXE
+#   src/loaders         - resource loaders (ready)
+#   src/world           - restored world structures (world.hpp)
 #
 # SDL3: static libraries (SDL3-static.lib / SDL3-staticd.lib) from SDL3_DIR.
 #   Default prefix: C:/Develop/CPPLIBS/build
 #   (include/SDL3/SDL.h, lib/SDL3-static.lib).
 #
 # Build:
-#   remake-build.cmd           - Release -> build/remake-release/duke_remake.exe
-#   remake-build.cmd debug     - Debug   -> build/remake-debug/duke_remake.exe
+#   remake-build.cmd           - Release -> build/remake-release/dnukum-sdl.exe
+#   remake-build.cmd debug     - Debug   -> build/remake-debug/dnukum-sdl.exe
 # ============================================================================
 
 set(CMAKE_CXX_STANDARD 20)
@@ -114,39 +114,39 @@ set(DUKE_REMAKE_SOURCES
 )
 
 if(WIN32)
-    # .exe icon (Explorer, taskbar): resource file remake/icon/icon.rc.
+    # .exe icon (Explorer, taskbar): resource file icon/icon.rc.
     # CMake on Windows invokes rc.exe from MSVC Build Tools automatically.
     list(APPEND DUKE_REMAKE_SOURCES "${REMAKE_DIR}/icon/icon.rc")
 endif()
 
-add_executable(duke_remake ${DUKE_REMAKE_SOURCES})
+add_executable(dnukum-sdl ${DUKE_REMAKE_SOURCES})
 
-target_include_directories(duke_remake PRIVATE
+target_include_directories(dnukum-sdl PRIVATE
     "${REMAKE_SRC}"            # "loaders/...", "platform/...", "game/...", "data/..."
     "${SDL3_INCLUDE_DIR}"      # <SDL3/SDL.h>
 )
 
-target_compile_definitions(duke_remake PRIVATE
+target_compile_definitions(dnukum-sdl PRIVATE
     _CRT_SECURE_NO_WARNINGS
     NOMINMAX
 )
 
-target_compile_options(duke_remake PRIVATE
+target_compile_options(dnukum-sdl PRIVATE
     "$<$<CXX_COMPILER_ID:MSVC>:/utf-8>"
     "$<$<CXX_COMPILER_ID:MSVC>:/W3>"
     "$<$<CXX_COMPILER_ID:MSVC>:/EHsc>"
     "$<$<CXX_COMPILER_ID:MSVC>:/MP>"
 )
 
-target_link_libraries(duke_remake PRIVATE
+target_link_libraries(dnukum-sdl PRIVATE
     optimized "${SDL3_LIB_RELEASE}"
     debug "${SDL3_LIB_DEBUG}"
     kernel32 user32 gdi32 winmm imm32 ole32 oleaut32 version uuid advapi32
     setupapi shell32 dinput8
 )
 
-# build/remake-release/duke_remake.exe and build/remake-debug/duke_remake.exe
-set_target_properties(duke_remake PROPERTIES
+# build/remake-release/dnukum-sdl.exe and build/remake-debug/dnukum-sdl.exe
+set_target_properties(dnukum-sdl PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
     RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}"
     RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}"
@@ -225,4 +225,4 @@ set_target_properties(duke_remake_tests PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_BINARY_DIR}"
 )
 
-set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT duke_remake)
+set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT dnukum-sdl)
