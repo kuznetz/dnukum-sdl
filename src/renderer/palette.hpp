@@ -2,12 +2,13 @@
 // ============================================================================
 // palette.hpp - the game palette (16 colors) and dimming.
 //
-// The palette was captured from the original (M1): a DAC runtime dump
-// (D16S_VGADUMP) after starting DN1.EXE. The original runs in video mode 0Dh
-// (320x200x16) and programs the palette registers via INT 10h AX=1000h
-// (sub_1029d):
-//   registers 0..7  -> EGA colors 0x00..0x07,
-//   registers 8..15 -> EGA colors 0x10..0x17 (sub_20916/sub_208e9).
+// The palette matches the original's gameplay (level 1) as captured in
+// docs/pallette.png. The original runs in video mode 0Dh (320x200x16) and
+// uses the BIOS default attribute palette (attrPal):
+//   index 0..5  -> DAC 0x00..0x05,
+//   index 6     -> DAC 0x14 (brown),
+//   index 7     -> DAC 0x07 (light gray),
+//   index 8..15 -> DAC 0x38..0x3F.
 // The 6-bit DAC values are converted to 8-bit by multiplying by 4 - exactly
 // how the reference runtime (CVga::GetPixel) outputs them, so the frame
 // matches it pixel-by-pixel.
@@ -26,22 +27,22 @@ inline constexpr int kColorCount = 16;
 
 // Sprite/tile pixel index (0..15) -> RGB888 color.
 inline constexpr std::array<Rgb, kColorCount> kPalette = {{
-    {0,   0,   0},    //  0  EGA 0x00 black
-    {0,   0,   168},  //  1  EGA 0x01 blue
-    {0,   168, 0},    //  2  EGA 0x02 green
-    {0,   168, 168},  //  3  EGA 0x03 cyan
-    {168, 0,   0},    //  4  EGA 0x04 red
-    {168, 0,   168},  //  5  EGA 0x05 magenta
-    {168, 168, 0},    //  6  EGA 0x06 dark yellow
-    {168, 168, 168},  //  7  EGA 0x07 light gray
-    {0,   84,  0},    //  8  EGA 0x10 dark green
-    {0,   84,  168},  //  9  EGA 0x11 blue-green
-    {0,   252, 0},    // 10  EGA 0x12 bright green
-    {0,   252, 168},  // 11  EGA 0x13 bright cyan
-    {168, 84,  0},    // 12  EGA 0x14 brown
-    {168, 84,  168},  // 13  EGA 0x15 pink-magenta
-    {168, 252, 0},    // 14  EGA 0x16 yellow-green
-    {168, 252, 168},  // 15  EGA 0x17 light green
+    {0,   0,   0},    //  0  DAC 0x00 black
+    {0,   0,   168},  //  1  DAC 0x01 blue
+    {0,   168, 0},    //  2  DAC 0x02 green
+    {0,   168, 168},  //  3  DAC 0x03 cyan
+    {168, 0,   0},    //  4  DAC 0x04 red
+    {168, 0,   168},  //  5  DAC 0x05 magenta
+    {168, 84,  0},    //  6  DAC 0x14 brown
+    {168, 168, 168},  //  7  DAC 0x07 light gray
+    {84,  84,  84},   //  8  DAC 0x38 dark gray
+    {84,  84,  252},  //  9  DAC 0x39 blue-gray
+    {84,  252, 84},   // 10  DAC 0x3A green-gray
+    {84,  252, 252},  // 11  DAC 0x3B cyan-gray
+    {252, 84,  84},   // 12  DAC 0x3C red-gray
+    {252, 84,  252},  // 13  DAC 0x3D magenta-gray
+    {252, 252, 84},   // 14  DAC 0x3E yellow-gray
+    {252, 252, 252},  // 15  DAC 0x3F white
 }};
 
 // Transparent pixel: matches loaders::kTransparent (VGA mask = 0).
