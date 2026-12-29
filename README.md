@@ -13,9 +13,17 @@ A native remake of **Duke Nukem (1991)** powered by a modern engine, accurately 
 
 ## New Features
 
-Current version only replicating the original, the following is planned:
- - Saving at any time
- - Full gamepad support
+### Full gamepad support
+
+Remake support XInput gamepad, rewrited menu code for insert cursor.
+
+### Saving at any time
+
+You can save game in the middle of level (saving in F1 menu)
+
+### Future
+
+The following is planned:
  - Localization support
  - Increasing FPS from the original 15 to 60 (x4 scale mod, optional)
  - Replacing PC Speaker sound output with OPL3 (optional)

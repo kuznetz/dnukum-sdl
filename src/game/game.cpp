@@ -1329,10 +1329,13 @@ void Game::update_help_menu()
     switch (item) {
     case 0: // S)ave a game (sub_10cc1 -> sub_10ac1)
         prompt_pressed_ = true;
-        if (world_.level_stage % 2 != 0)
+        // The original allowed saving in the main hallways only (sub_22490, an
+        // odd stage). The remake saves anywhere in a level
+        // (docs/plans/ingame-saves.md); only the transient states are rejected.
+        if (can_save())
             enter_save_slot();
-        else
-            enter_save_not_allowed(); // sub_22490
+        else if (log_)
+            std::cout << "[game] save: not allowed in the current state\n";
         break;
     case 1:
         prompt_pressed_ = true;
@@ -1438,12 +1441,14 @@ void Game::update_save_slot()
     bool ok = false;
     if (sc != 0) {
         if (save::slot_from_scancode(sc, slot) && res_) {
-            // sub_10cc1 -> sub_10ac1: write "saved<slot><suffix>".
-            ok = save::write_slot(res_->dir(), slot, res_->suffix(), world_,
-                                  int(episode_));
+            // sub_10cc1 -> sub_10ac1: write "saved<slot><suffix of the episode>".
+            // The snapshot kind is MidLevel: the full in-level state (map,
+            // tables, spawn globals) is written (docs/plans/ingame-saves.md).
+            ok = save::write_slot(res_->dir(), slot, episode_, world_,
+                                  save::SaveKind::MidLevel);
             if (log_) {
                 std::cout << "[game] save '"
-                          << save::slot_file_name(slot, res_->suffix())
+                          << save::slot_file_name(slot, episode_)
                           << "': " << (ok ? "ok" : "failed") << "\n";
             }
         } else if (log_) {
@@ -1453,11 +1458,11 @@ void Game::update_save_slot()
     } else if (gp.a) {
         slot = static_cast<char>('0' + slot_choice_);
         if (res_) {
-            ok = save::write_slot(res_->dir(), slot, res_->suffix(), world_,
-                                  int(episode_));
+            ok = save::write_slot(res_->dir(), slot, episode_, world_,
+                                  save::SaveKind::MidLevel);
             if (log_) {
                 std::cout << "[game] save '"
-                          << save::slot_file_name(slot, res_->suffix())
+                          << save::slot_file_name(slot, episode_)
                           << "': " << (ok ? "ok" : "failed") << "\n";
             }
         }
@@ -2118,17 +2123,42 @@ void Game::draw_secret_dialog()
     renderer_->present();
 }
 
+// The remake feature (docs/plans/ingame-saves.md): a save is allowed anywhere
+// in a level, not only in the main hallways (the original: sub_22490, an odd
+// stage). Only the transient states are rejected: there is nothing sensible to
+// restore from a snapshot taken in the middle of them.
+bool Game::can_save() const
+{
+    if (!world_.level.loaded)
+        return false;
+    if (world_.death_anim != 0 || world_.timers.hud_counter == 0)
+        return false; // the death animation / Game Over (ds:0x03A1, ds:0x4ED4)
+    if (world_.spawn.g0436 != 0)
+        return false; // the level exit is in progress (ds:0x0436)
+    if (world_.spawn.gc293 != 0)
+        return false; // the episode finale (ds:0xC293)
+    if (world_.lift_flag != 0)
+        return false; // the boss escape scene (ds:0x5002, sub_1bf05)
+    if (world_.demo.play_mode != 0)
+        return false; // a demo playback (ds:0xC683)
+    if (world_.level_stage > duke::data::kFinalStage)
+        return false; // the demo B service stage 0x14 (sub_1efc5 loc_1f150)
+    return true;
+}
+
 // M10: sub_10ac1(0x54) — temporary slot savedT.dn1 (sub_205f5 at session
 // start and sub_1f664 loc_20084 when entering a hallway level).
 void Game::write_temp_save()
 {
     if (!res_)
         return;
-    const bool ok = save::write_slot(res_->dir(), save::kSlotTemp, res_->suffix(),
-                                     world_, int(episode_));
+    // The temporary slot is the "last main hallway" snapshot (the original
+    // semantics), so it is written as SaveKind::Hallway.
+    const bool ok = save::write_slot(res_->dir(), save::kSlotTemp, episode_,
+                                     world_, save::SaveKind::Hallway);
     if (!ok && log_) {
         std::cout << "[game] warning: cannot write "
-                  << save::slot_file_name(save::kSlotTemp, res_->suffix()) << "\n";
+                  << save::slot_file_name(save::kSlotTemp, episode_) << "\n";
     }
 }
 
@@ -2154,12 +2184,16 @@ void Game::save_session_files()
 
 // M10: sub_1efc5 -> sub_22a7d: restore state from a slot + resources
 // of the saved level (backdrops for the tile bank).
+// The slot is looked up with the suffix of the episode of the session; the
+// episode stored in the file is the authoritative tag and is returned in the
+// header (docs/plans/ingame-saves.md).
 bool Game::restore_slot(char slot)
 {
     if (!res_)
         return false;
     std::array<loaders::SpriteSet, 2> bd{};
-    if (!save::restore_slot(*res_, slot, int(episode_), world_, bd))
+    save::SaveHeader header;
+    if (!save::restore_slot(*res_, slot, world_, bd, header))
         return false;
 
     backdrops_ = std::move(bd);
@@ -2173,6 +2207,7 @@ bool Game::restore_slot(char slot)
     world_.spawn.g0436 = 0;
     world_.demo.record_mode = 0;
     world_.demo.play_mode = 0;
+    world_.secret_requests.clear(); // a transitional field, never restored from a save
 
     speed_ = data_.speed;
     clock_.reset();
@@ -2186,8 +2221,11 @@ bool Game::restore_slot(char slot)
     menu_.set_user_demo_available(world_.demo.user_demo_loaded);
 
     if (log_) {
-        std::cout << "[game] restore '" << save::slot_file_name(slot, res_->suffix())
-                  << "': level " << world_.level.number << " (stage "
+        std::cout << "[game] restore '"
+                  << save::slot_file_name(slot, header.episode)
+                  << "': episode " << int(header.episode)
+                  << (header.kind == save::SaveKind::MidLevel ? " (mid-level)" : " (hallway)")
+                  << ", level " << world_.level.number << " (stage "
                   << int(world_.level_stage) << ", score=" << world_.score
                   << ", health=" << world_.timers.hud_counter << ")\n";
     }

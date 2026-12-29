@@ -1189,6 +1189,61 @@ int run_m9_check(const std::string& res_dir)
     return errors == 0 ? 0 : 2;
 }
 
+// M10: the persisted part of WorldState as a byte vector (the fields written
+// by save::serialize) — the save round-trip and the determinism checks.
+std::vector<uint8_t> save_digest(const duke::world::WorldState& s)
+{
+    std::vector<uint8_t> d;
+    const auto u8 = [&](uint8_t v) { d.push_back(v); };
+    const auto u16 = [&](uint16_t v) {
+        d.push_back(uint8_t(v & 0xFF));
+        d.push_back(uint8_t((v >> 8) & 0xFF));
+    };
+    const auto u32 = [&](uint32_t v) {
+        u16(uint16_t(v & 0xFFFF));
+        u16(uint16_t((v >> 16) & 0xFFFF));
+    };
+
+    const duke::world::PlayerState& p = s.player;
+    u16(p.screen_x); u16(p.screen_y);
+    u8(p.dir); u8(p.anim); u8(p.climbing); u8(p.on_ground); u8(p.in_air);
+    u8(p.jump_frame); u8(p.grounded); u8(p.jump_timer); u8(p.blink_timer);
+    u8(p.hit);
+    u16(p.effect); u16(p.effect_timer); u8(p.jump_held); u8(p.fire_held);
+    u16(p.power); u16(p.jump_row);
+
+    u16(s.camera.x); u16(s.camera.y);
+    u16(s.timers.hud_counter); u16(s.timers.anim_phase);
+    u16(s.timers.frame_delay); u16(s.timers.render_flags);
+    u16(s.timers.render_flags2);
+    u32(s.score);
+    u16(s.death_anim); u16(s.lift_flag); u16(s.death_timer);
+    u16(s.tile_update_flag); u16(s.shoot_lock); u16(s.far_handlers_dirty);
+    u8(s.level_start_found ? 1 : 0);
+    u16(s.hint_mode); u16(s.sound_on);
+
+    duke::world::SpawnGlobals sg = s.spawn;
+    sg.sound_finished_seen = 0; // the internal counter, not a part of the state
+    const auto* sb = reinterpret_cast<const uint8_t*>(&sg);
+    d.insert(d.end(), sb, sb + sizeof(sg));
+
+    u32(static_cast<uint32_t>(s.level.number));
+    u32(static_cast<uint32_t>(s.level_stage));
+    for (uint16_t cell : s.level.cells.cells)
+        u16(cell);
+    for (const duke::world::EntityTable& t : s.tables.all()) {
+        u16(t.base());
+        u8(t.stride());
+        u16(t.count());
+        const size_t n = size_t(t.count()) * size_t(t.stride());
+        if (n <= t.raw().size())
+            d.insert(d.end(), t.raw().begin(), t.raw().begin() + n);
+        else
+            d.insert(d.end(), n, uint8_t(0));
+    }
+    return d;
+}
+
 // M10: save/load (saved?.dn1): slot names (sub_10ac1/sub_22a7d),
 // the slot number selection (sub_10cc1/sub_10a96), the WorldState round-trip
 // (serialize/deserialize + the slot file), restore_slot with the map/tables/
@@ -1265,9 +1320,17 @@ int run_m10_check(const std::string& res_dir)
     if (probe_base)
         s.tables.by_base(probe_base).set_rec16(0, 0, 0x5371);
 
-    const std::vector<uint8_t> data = duke::game::save::serialize(s, 1);
+    // --- the WorldState round-trip (v2 format, docs/plans/ingame-saves.md) -----
+    const std::vector<uint8_t> data = duke::game::save::serialize(
+        s, duke::loaders::Episode::One, duke::game::save::SaveKind::MidLevel);
+    duke::game::save::SaveHeader hdr;
     duke::world::WorldState r;
-    expect("deserialize ok", duke::game::save::deserialize(data, 1, r));
+    expect("deserialize ok", duke::game::save::deserialize(data, hdr, r));
+    expect("the header: episode/level/stage/kind",
+           hdr.version == duke::game::save::kFormatVersion
+               && hdr.episode == duke::loaders::Episode::One
+               && hdr.level == 5 && hdr.stage == 5
+               && hdr.kind == duke::game::save::SaveKind::MidLevel);
     expect("level/stage", r.level.number == 5 && r.level_stage == 5);
     expect("player: position/animation/upgrades",
            r.player.screen_x == 0x37 && r.player.screen_y == 0x55
@@ -1289,20 +1352,49 @@ int run_m10_check(const std::string& res_dir)
                && r.tables.by_base(probe_base).count()
                       == s.tables.by_base(probe_base).count()
                && r.tables.by_base(probe_base).rec16(0, 0) == 0x5371);
-    expect("a different episode is rejected",
-           !duke::game::save::deserialize(data, 2, r));
+    // v2: the episode is an output of the reader (not a filter compared with
+    // the session episode); the snapshot kind is stored in the header.
+    {
+        const std::vector<uint8_t> ep2 = duke::game::save::serialize(
+            s, duke::loaders::Episode::Two, duke::game::save::SaveKind::Hallway);
+        duke::game::save::SaveHeader h2;
+        duke::world::WorldState r2;
+        expect("episode 2: the header carries the episode and the kind",
+               duke::game::save::deserialize(ep2, h2, r2)
+                   && h2.episode == duke::loaders::Episode::Two
+                   && h2.kind == duke::game::save::SaveKind::Hallway
+                   && r2.level.number == 5 && r2.timers.hud_counter == 4);
+    }
     expect("a corrupt file is rejected",
-           !duke::game::save::deserialize(std::vector<uint8_t>{'D', 'K', 'S', 'V'}, 1, r));
+           !duke::game::save::deserialize(std::vector<uint8_t>{'D', 'K', 'S', 'V'}, hdr, r));
+    {
+        // v2: a truncated body, a broken CRC32 and a version 1 file are rejected.
+        std::vector<uint8_t> cut(data.begin(), data.end() - 16);
+        std::vector<uint8_t> bad = data;
+        bad[bad.size() - 1] ^= 0xFF;
+        std::vector<uint8_t> v1 = data;
+        v1[4] = 1; // the version field
+        duke::game::save::SaveHeader hx;
+        duke::world::WorldState rx;
+        expect("a truncated file / a broken CRC32 / v1 are rejected",
+               !duke::game::save::deserialize(cut, hx, rx)
+                   && !duke::game::save::deserialize(bad, hx, rx)
+                   && !duke::game::save::deserialize(v1, hx, rx));
+    }
 
     // --- the slot file + restore_slot ------------------------------------------
     expect("write_slot('7') ok",
-           duke::game::save::write_slot(res.dir(), '7', res.suffix(), s, 1));
+           duke::game::save::write_slot(res.dir(), '7', duke::loaders::Episode::One,
+                                        s, duke::game::save::SaveKind::MidLevel));
     duke::world::WorldState restored;
     std::array<duke::loaders::SpriteSet, 2> rbd{};
+    duke::game::save::SaveHeader rhdr;
     expect("restore_slot('7') ok",
-           duke::game::save::restore_slot(res, '7', 1, restored, rbd));
-    expect("restore: level/stage/score/health",
-           restored.level.number == 5 && restored.level_stage == 5
+           duke::game::save::restore_slot(res, '7', restored, rbd, rhdr));
+    expect("restore: episode/level/stage/score/health",
+           rhdr.episode == duke::loaders::Episode::One
+               && rhdr.kind == duke::game::save::SaveKind::MidLevel
+               && restored.level.number == 5 && restored.level_stage == 5
                && restored.score == 0x12345678u && restored.timers.hud_counter == 4);
     expect("restore: position/camera",
            restored.player.screen_x == 0x37 && restored.camera.x == 0x42
@@ -1319,10 +1411,12 @@ int run_m10_check(const std::string& res_dir)
     {
         duke::world::WorldState nohint = s;
         nohint.hint_mode = 0;
-        duke::game::save::write_slot(res.dir(), '8', res.suffix(), nohint, 1);
+        duke::game::save::write_slot(res.dir(), '8', duke::loaders::Episode::One,
+                                     nohint, duke::game::save::SaveKind::MidLevel);
         duke::world::WorldState out2;
         std::array<duke::loaders::SpriteSet, 2> bd2{};
-        const bool ok2 = duke::game::save::restore_slot(res, '8', 1, out2, bd2);
+        duke::game::save::SaveHeader h2;
+        const bool ok2 = duke::game::save::restore_slot(res, '8', out2, bd2, h2);
         expect("hint mode off on restore -> 12 flags 0",
                ok2 && out2.hint_mode == 0 && out2.spawn.g5a11 == 0
                    && out2.spawn.g5553 == 0 && out2.spawn.g68f7 == 0);
@@ -1331,15 +1425,106 @@ int run_m10_check(const std::string& res_dir)
         // No slot file -> restore_slot false ("Game not found!!").
         duke::world::WorldState out3;
         std::array<duke::loaders::SpriteSet, 2> bd3{};
+        duke::game::save::SaveHeader h3;
         expect("a missing slot -> false",
-               !duke::game::save::restore_slot(res, '9', 1, out3, bd3));
+               !duke::game::save::restore_slot(res, '9', out3, bd3, h3));
+    }
+
+    // --- a mid-level snapshot: the state after real frames (the remake feature) --
+    {
+        duke::loaders::ResourceDir resl(res_dir, duke::loaders::Episode::One);
+        duke::world::WorldState live;
+        std::array<duke::loaders::SpriteSet, 2> lbd{};
+        // The stage ds:0x03A4 table: the stage 4 -> the level 4 (worldal4), the
+        // even stage — a main level (the odd stages are the common hallway).
+        expect("stage 4 (the main level worldal4) loads",
+               duke::game::load_stage(resl, 4, live, lbd) && live.level.loaded);
+
+        // The headless frame (camera::follow_vertical -> player::update ->
+        // objects::update_post_logic, as in the --scenario runner).
+        const auto step = [](duke::world::WorldState& st, bool right, bool jump) {
+            duke::world::InputState k;
+            k.right = right;
+            k.jump = jump;
+            st.keys = k;
+            st.sounds.clear();
+            st.render.clear_commands();
+            duke::game::camera::follow_vertical(st);
+            duke::game::player::update(st);
+            duke::game::objects::update_post_logic(st);
+        };
+
+        // 60 frames: running right with a jump; the map/tables/objects change.
+        for (int f = 0; f < 60; ++f)
+            step(live, /*right=*/true, /*jump=*/(f % 20) == 15);
+
+        const std::vector<uint8_t> snap_digest = save_digest(live);
+        const bool wrote = duke::game::save::write_slot(
+            resl.dir(), '4', duke::loaders::Episode::One, live,
+            duke::game::save::SaveKind::MidLevel);
+        expect("the mid-level slot is written", wrote);
+        duke::game::save::SaveHeader mh;
+        expect("the mid-level header: episode/level/stage/kind",
+               duke::game::save::read_header(
+                   resl.dir()
+                       / duke::game::save::slot_file_name('4', duke::loaders::Episode::One),
+                   mh)
+                   && mh.episode == duke::loaders::Episode::One && mh.level == 4
+                   && mh.stage == 4
+                   && mh.kind == duke::game::save::SaveKind::MidLevel);
+
+        // Continue the live state for 60 more frames...
+        for (int f = 0; f < 60; ++f)
+            step(live, /*right=*/true, /*jump=*/(f % 20) == 15);
+        const std::vector<uint8_t> live_after = save_digest(live);
+
+        // ...then restore the snapshot and replay the same 60 frames.
+        duke::world::WorldState loaded;
+        std::array<duke::loaders::SpriteSet, 2> lrbd{};
+        duke::game::save::SaveHeader lh;
+        const bool restored =
+            duke::game::save::restore_slot(resl, '4', loaded, lrbd, lh);
+        expect("the mid-level slot restores",
+               restored && lh.kind == duke::game::save::SaveKind::MidLevel
+                   && loaded.level.number == 4 && loaded.level_stage == 4);
+        expect("the restored state is equal to the snapshot",
+               restored && save_digest(loaded) == snap_digest);
+        expect("the restored backdrops are loaded", lrbd[0].count > 0 && lrbd[1].count > 0);
+
+        // restore_slot resets the session modes and the transient state
+        // (the demo buffers themselves stay with the session).
+        {
+            duke::world::WorldState into;
+            into.demo.record_mode = 1;
+            into.demo.play_mode = 2;
+            into.demo.cursor = 7;
+            into.demo.limit_a = 0x1234;
+            into.keys.right = true;
+            into.sounds.push(0x0a);
+            into.secret_requests.push(1);
+            std::array<duke::loaders::SpriteSet, 2> bd4{};
+            duke::game::save::SaveHeader h4;
+            const bool ok4 = duke::game::save::restore_slot(resl, '4', into, bd4, h4);
+            expect("restore: demo modes reset, keys/sounds/requests cleared",
+                   ok4 && into.demo.record_mode == 0 && into.demo.play_mode == 0
+                       && into.demo.cursor == 0 && into.demo.limit_a == 0x1234
+                       && !into.keys.right && into.sounds.count == 0
+                       && into.secret_requests.count == 0);
+        }
+
+        for (int f = 0; f < 60; ++f)
+            step(loaded, /*right=*/true, /*jump=*/(f % 20) == 15);
+        expect("the replayed frames match the live run (determinism)",
+               save_digest(loaded) == live_after);
     }
 
     std::error_code ec;
     std::filesystem::remove(
-        res.dir() / duke::game::save::slot_file_name('7', res.suffix()), ec);
+        res.dir() / duke::game::save::slot_file_name('7', duke::loaders::Episode::One), ec);
     std::filesystem::remove(
-        res.dir() / duke::game::save::slot_file_name('8', res.suffix()), ec);
+        res.dir() / duke::game::save::slot_file_name('8', duke::loaders::Episode::One), ec);
+    std::filesystem::remove(
+        res.dir() / duke::game::save::slot_file_name('4', duke::loaders::Episode::One), ec);
 
     // --- sub_219d0/sub_20685: hint mode and the 12 hint flags ---------------
     {

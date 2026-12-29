@@ -43,7 +43,4 @@ struct LevelMap {
 LevelMap parse_level(const uint8_t* data, size_t size);
 LevelMap load_level(const std::filesystem::path& path);
 
-// Level number (1..12 = '1'..'C') -> file name "worldal1.dn1" ... "worldalc.dn1".
-std::string level_file_name(int levelNumber);
-
 } // namespace duke::loaders

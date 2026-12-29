@@ -95,10 +95,14 @@ nearest, with letterbox; logical coordinate system — `320×200`.
   1–9, reads `saved?.dn1`), `I`nstructions, `O`rdering, `G`ame setup,
   `H`igh scores, `P`reviews, `V`iew user demo, `T`itle screen, `C`redits,
   `Q`uit to DOS.
-- Saving — `F1` → `S` (only in main hallways — odd stages): slot selection
-  1–9 → `savedN.dn1` in the resources directory; the temporary `savedT.dn1`
-  is updated at session start and on entering a hallway level, and is used
-  after Game Over / Restart Level.
+- Saving — `F1` → `S` anywhere in a level (a remake feature, see
+  `docs/features/ingame-saves.md`; the original allowed the main hallways
+  only): slot selection 1–9 → `savedN.dnX` in the resources directory, the
+  suffix is the episode stored in the save (`savedN.dn1`..`savedN.dn3`); the
+  temporary `savedT` (the "last main hallway") is updated at session start and
+  on entering a hallway level, and is used after Game Over / Restart Level.
+  Saving is refused in the transient states (death animation, level
+  transition, finale, boss escape, demo playback, the demo B stage `0x14`).
 - Closing the window ends the application in any state.
 
 ## Resources
@@ -131,7 +135,10 @@ The original episode files are not included in the repository.
 - `--m9-check` — high scores/name entry, level transitions, death and Game Over.
 - `--m10-check` — slot names and scan codes, save round-trip
   (`serialize`/`deserialize` + `restore_slot`: player/camera/score/map/
-  tables/flags), reset of hint flags when hint mode is off.
+  tables/flags), reset of hint flags when hint mode is off; the v2 header
+  (episode/kind/level/stage), CRC32/truncation/version rejection, and a
+  mid-level snapshot (60 simulated frames, save, replay 60 frames after the
+  restore — the persisted state must match the live run).
 - `--m11-check` — demo format (`[uint16 limit][0x4268]`), record/playback,
   buffer limits, `HIGHS.DNx`.
 - `--m12-check` — all 12 levels of episode 1 and drop-background pairs, the
@@ -162,12 +169,15 @@ duke_remake.exe --res original --play --frames 120 --screenshot play.bmp
   pixel-for-pixel against the decompilation reconstruction (`--m9-check`,
   `--menu-screen highscores|nameentry|gameover|quitdialog`).
 - Contour 2, M10 (pause, hints/sound, help menu, save/load) —
-  done: `game/save.{hpp,cpp}` ("DKSV" v1 format, episode/level tag),
-  `saved1..saved9` and `savedT` (`saved?.dn1`), restore from the menu (`R`),
-  after Game Over (ENTER) and F10 → Y, dialogs `Paused`/`HintToggle`/
-  `SoundToggle`/`HelpMenu`/`GameSetup`/`RestoreSlot`/`SaveNotFound`
-  (`--m10-check`); `J`/`K` in Game Setup (joystick/key remapping) —
-  outside M10.
+  done: `game/save.{hpp,cpp}` ("DKSV" v2 format: episode/level/stage,
+  snapshot kind, SpawnGlobals size, body CRC32), `saved1..saved9` and `savedT`
+  (`saved?.dnX`), restore from the menu (`R`), after Game Over (ENTER) and
+  F10 → Y, dialogs `Paused`/`HintToggle`/`SoundToggle`/`HelpMenu`/`GameSetup`/
+  `RestoreSlot`/`SaveNotFound` (`--m10-check`); `J`/`K` in Game Setup
+  (joystick/key remapping) — outside M10.
+  Saving anywhere in a level (`Game::can_save()`), the episode in the save
+  header and the slot suffix derived from it — `docs/features/ingame-saves.md`,
+  `docs/upgrades/ingame-saves.md`.
 - Contour 2, M11 (demo modes and high scores) — done: demo file format
   (`[uint16 limit][0x4268]`), `USERDEMO.DNx`/`MY_DEMO.DNx`, limits/cursor,
   demo B stage `0x14`, `HIGHS.DNx` (`sub_226fb`), `--m11-check`.

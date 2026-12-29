@@ -243,6 +243,12 @@ private:
     void update_secret_dialog();
     void draw_secret_dialog();
 
+    // The remake feature (docs/plans/ingame-saves.md): saving is allowed
+    // anywhere in a level (the original allowed the main hallways only,
+    // sub_22490); only the transient states are rejected: the death animation,
+    // the level exit, the finale, the boss escape, the demo playback and the
+    // demo B stage 0x14.
+    bool can_save() const;
     // M10: temporary save savedT.dn1 (sub_10ac1(0x54)).
     void write_temp_save();
     // M11: sub_2060c — writing USERDEMO/MY_DEMO (sub_1e8c7/sub_1e922) and
@@ -255,7 +261,9 @@ private:
     platform::SdlApp& app_;
     platform::Clock clock_;
     BootData data_;
-    loaders::Episode episode_ = loaders::Episode::One; // M10: episode tag in the save
+    // M10: the episode tag in the save and the slot file suffix; the episode
+    // stored in a save file is authoritative on restore (docs/plans/ingame-saves.md).
+    loaders::Episode episode_ = loaders::Episode::One;
     std::unique_ptr<loaders::ResourceDir> res_;
     std::array<loaders::SpriteSet, 2> backdrops_{}; // dropA/dropB (IgnoreMask)
     world::WorldState world_;
