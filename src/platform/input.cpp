@@ -2,6 +2,28 @@
 
 namespace duke::platform {
 
+namespace {
+
+// M13: SDL gamepad button -> the field of GamepadState (nullptr - not used).
+// The button comes from SDL_GamepadButtonEvent::button (Uint8).
+bool* gamepad_bit(GamepadState& s, uint8_t button)
+{
+    switch (button) {
+    case SDL_GAMEPAD_BUTTON_DPAD_UP:    return &s.up;
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN:  return &s.down;
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT:  return &s.left;
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return &s.right;
+    case SDL_GAMEPAD_BUTTON_SOUTH:      return &s.a;
+    case SDL_GAMEPAD_BUTTON_EAST:       return &s.b;
+    case SDL_GAMEPAD_BUTTON_WEST:       return &s.x;
+    case SDL_GAMEPAD_BUTTON_START:      return &s.start;
+    case SDL_GAMEPAD_BUTTON_BACK:       return &s.select;
+    default:                            return nullptr;
+    }
+}
+
+} // namespace
+
 uint8_t pc_scancode_from_sdl(SDL_Scancode sc)
 {
     switch (sc) {
@@ -138,6 +160,52 @@ void Input::handle_event(const SDL_Event& e)
         break;
     }
 
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
+        bool* held = gamepad_bit(gamepad_, e.gbutton.button);
+        if (!held)
+            break;
+        if (!*held) {
+            *held = true;
+            // Latch the press edge for the UI (one press = one event).
+            if (bool* pending = gamepad_bit(pending_gamepad_, e.gbutton.button))
+                *pending = true;
+        }
+        // Intro: a new press overrides the release-wait (as a new make).
+        if (e.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH)
+            pending_break_ = false;
+        break;
+    }
+
+    case SDL_EVENT_GAMEPAD_BUTTON_UP: {
+        if (bool* held = gamepad_bit(gamepad_, e.gbutton.button))
+            *held = false;
+        // The release of A satisfies the intro wait for a release.
+        if (e.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH)
+            pending_break_ = true;
+        break;
+    }
+
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
+        // M13: the left stick duplicates the D-pad.
+        if (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX)
+            stick_x_ = e.gaxis.value;
+        else if (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY)
+            stick_y_ = e.gaxis.value;
+        else
+            break;
+        update_stick_directions();
+        break;
+    }
+
+    case SDL_EVENT_GAMEPAD_REMOVED:
+        // The pad is gone: no stuck buttons.
+        gamepad_ = GamepadState{};
+        stick_ = GamepadState{};
+        pending_gamepad_ = GamepadState{};
+        stick_x_ = 0;
+        stick_y_ = 0;
+        break;
+
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         // Window focus lost: release all keys (otherwise they would "stick").
         keys_.fill(false);
@@ -162,6 +230,17 @@ world::InputState Input::sample() const
     s.fire  = pressed(size_t(loaders::ControlAction::Fire));
     s.jump  = pressed(size_t(loaders::ControlAction::Jump));
 
+    // M13: the gamepad is OR-ed into the action flags: dpad (and the left
+    // stick) - the movement, A - jump, X - fire. The player/projectile code
+    // needs no changes.
+    const GamepadState gp = gamepad();
+    s.left  = s.left  || gp.left;
+    s.right = s.right || gp.right;
+    s.up    = s.up    || gp.up;
+    s.down  = s.down  || gp.down;
+    s.fire  = s.fire  || gp.x;
+    s.jump  = s.jump  || gp.a;
+
     s.slow = keys_[0x33]; // ',' - slow down (ds:0x0643)
     s.fast = keys_[0x34]; // '.' - speed up (ds:0xD148)
     s.pause = keys_[0x19]; // 'P' (reserved, M9)
@@ -177,5 +256,43 @@ uint8_t Input::take_pending_make()
     return sc;
 }
 
+GamepadState Input::gamepad() const
+{
+    GamepadState s = gamepad_;
+    s.up = s.up || stick_.up;
+    s.down = s.down || stick_.down;
+    s.left = s.left || stick_.left;
+    s.right = s.right || stick_.right;
+    return s;
+}
+
+void Input::update_stick_directions()
+{
+    // The stick threshold: half of the axis range.
+    constexpr int16_t kStickThreshold = 12000;
+    const GamepadState prev = stick_;
+    stick_.up = stick_y_ < -kStickThreshold;
+    stick_.down = stick_y_ > kStickThreshold;
+    stick_.left = stick_x_ < -kStickThreshold;
+    stick_.right = stick_x_ > kStickThreshold;
+
+    // The direction entered from the neutral position = a press edge (the
+    // menus see the stick as a D-pad).
+    const auto edge = [this](bool now, bool was, bool& pending) {
+        if (now && !was)
+            pending = true;
+    };
+    edge(stick_.up, prev.up, pending_gamepad_.up);
+    edge(stick_.down, prev.down, pending_gamepad_.down);
+    edge(stick_.left, prev.left, pending_gamepad_.left);
+    edge(stick_.right, prev.right, pending_gamepad_.right);
+}
+
+GamepadState Input::take_gamepad()
+{
+    const GamepadState gp = pending_gamepad_;
+    pending_gamepad_ = GamepadState{};
+    return gp;
+}
 
 } // namespace duke::platform

@@ -60,6 +60,7 @@
 #include <cstdint>
 
 #include "data/menu_texts.hpp"
+#include "platform/gamepad.hpp"
 
 namespace duke::renderer {
 class Renderer;
@@ -109,11 +110,12 @@ public:
     void set_user_demo_available(bool on) { user_demo_ = on; }
 
     // Process the frame of the menu. sc - the make scan code of the PC
-    // set 1 (0 - no event).
+    // set 1 (0 - no event); gp - the gamepad press edges (M13, an
+    // independent channel: the pad is not turned into scan codes).
     // The dimming moves independently of the input; the input during the
     // fade is ignored (the original waits for the completion of the
     // sub_20a89/sub_20916).
-    Result update(uint8_t sc);
+    Result update(uint8_t sc, const platform::GamepadState& gp = {});
 
     // Draw the current screen (the logical coordinates 320x200).
     void draw(renderer::Renderer& r) const;
@@ -148,6 +150,11 @@ public:
     int prompt_x() const;
     int prompt_y() const;
 
+    // M13: the selected item of the main menu (0..kMainItemCount-1, the
+    // rows 9..19 of kMainMenuLines). The cursor sprite is drawn to the left
+    // of the item text: the OBJECT1 16x16 blinking pointer (sub_23150).
+    int main_item() const { return main_item_; }
+
     Screen screen() const { return screen_; }
     int page() const { return page_; }
 
@@ -157,6 +164,9 @@ private:
     void show(Screen s, int page = 0);    // immediately, without the fade
     void reset_prompt();
     bool has_prompt() const;
+    // M13: perform the main-menu item: the keyboard hot keys and the gamepad
+    // cursor call it (item = the index in the rows 9..19 of kMainMenuLines).
+    Result activate_main_item(int item);
     void draw_window(renderer::Renderer& r, int top_row, int rows) const;
     void draw_lines(renderer::Renderer& r, const data::MenuTextLine* lines, size_t n) const;
     void draw_main(renderer::Renderer& r) const;
@@ -179,6 +189,8 @@ private:
                                             // sub_23150
     bool prompt_pressed_ = false;           // the key is pressed -> the
                                             // frame 4
+    int main_item_ = 0;                     // M13: the cursor of the main
+                                            // menu (rows 9..19)
 };
 
 } // namespace duke::game

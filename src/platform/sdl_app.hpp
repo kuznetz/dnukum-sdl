@@ -58,8 +58,16 @@ private:
     void dispatch_event(const SDL_Event& e);
     void update_output_size();
 
+    // M13: the first connected gamepad (SDL3 Gamepad API) and hot-plug:
+    // GAMEPAD_ADDED opens the pad, GAMEPAD_REMOVED closes it. Without a pad
+    // everything works as before.
+    void open_first_gamepad();
+    void open_gamepad(SDL_JoystickID id);
+    void close_gamepad(SDL_JoystickID id);
+
     SDL_Window*   window_   = nullptr;
     SDL_Renderer* renderer_ = nullptr;
+    SDL_Gamepad*  gamepad_  = nullptr;
     bool          quit_     = false;
     EventCallback event_cb_;
     int           out_w_    = 0;

@@ -522,6 +522,69 @@ int run_menu_check()
         expect("input during the fade is ignored", t.screen() == Screen::Title);
     }
 
+    // --- M13: the gamepad (an independent channel, not scan codes) ----------
+    {
+        using duke::platform::GamepadState;
+        // One pad press (an edge) of the menu.
+        auto gpad = [&](Menu& m, bool GamepadState::*button) {
+            settle(m);
+            GamepadState gp;
+            gp.*button = true;
+            const Menu::Result r = m.update(0, gp);
+            settle(m);
+            return r;
+        };
+
+        Menu t;
+        t.reset();
+        gpad(t, &GamepadState::a); // A on the title -> the main menu
+        expect("pad: A on the title -> main", t.screen() == Screen::Main);
+        expect("pad: the cursor starts at the first item", t.main_item() == 0);
+        gpad(t, &GamepadState::down);
+        gpad(t, &GamepadState::down);
+        expect("pad: DPAD_DOWN x2 -> item 2 (I)nstructions", t.main_item() == 2);
+        gpad(t, &GamepadState::up);
+        expect("pad: DPAD_UP -> item 1 (R)estore", t.main_item() == 1);
+        expect("pad: A -> the selected item (R -> RestoreGame)",
+               gpad(t, &GamepadState::a).kind == Kind::RestoreGame);
+
+        // DPAD_UP on the first item wraps to the last one (Q)uit to DOS).
+        Menu x;
+        x.reset();
+        gpad(x, &GamepadState::a);
+        gpad(x, &GamepadState::up);
+        expect("pad: DPAD_UP wraps to the last item (10)", x.main_item() == 10);
+        expect("pad: A on the last item -> the quit dialog",
+               gpad(x, &GamepadState::a).kind == Kind::None
+                   && x.screen() == Screen::QuitConfirm);
+
+        // B in the main menu -> the quit dialog; A in the dialog -> quit.
+        Menu u;
+        u.reset();
+        gpad(u, &GamepadState::a);
+        gpad(u, &GamepadState::b);
+        expect("pad: B in the menu -> the quit dialog",
+               u.screen() == Screen::QuitConfirm);
+        expect("pad: A in the dialog -> quit",
+               gpad(u, &GamepadState::a).kind == Kind::Quit);
+
+        // B in the dialog -> back to the menu (fade out -> fade in).
+        Menu v;
+        v.reset();
+        gpad(v, &GamepadState::a);
+        gpad(v, &GamepadState::b);
+        gpad(v, &GamepadState::b);
+        expect("pad: B in the dialog -> back to the menu",
+               v.screen() == Screen::Main);
+
+        // B on the title -> the quit dialog.
+        Menu w;
+        w.reset();
+        gpad(w, &GamepadState::b);
+        expect("pad: B on the title -> the quit dialog",
+               w.screen() == Screen::QuitConfirm);
+    }
+
     // --- palette fades by register (sub_20a89 / sub_20916) ---------------
     {
         using duke::renderer::apply_palette_mask;
@@ -1026,6 +1089,35 @@ int run_m9_check(const std::string& res_dir)
            e.name.size() == size_t(duke::data::kNameMaxLen));
     const bool done = duke::game::name_entry_key(e, 0x1C); // ENTER
     expect("ENTER finishes the entry", done && e.pressed);
+
+    // M13: name entry with the gamepad: DPAD cycles the pending letter,
+    // SELECT appends it, B deletes the last character, A finishes.
+    {
+        using duke::platform::GamepadState;
+        duke::game::NameEntry pad;
+        GamepadState gp;
+        gp.down = true; // the pending letter: 'B'
+        duke::game::name_entry_pad(pad, gp);
+        gp = GamepadState{};
+        gp.up = true; // back to 'A'
+        duke::game::name_entry_pad(pad, gp);
+        gp = GamepadState{};
+        gp.select = true; // append the pending letter
+        duke::game::name_entry_pad(pad, gp);
+        gp = GamepadState{};
+        gp.select = true;
+        duke::game::name_entry_pad(pad, gp);
+        expect("pad name entry: SELECT appends the pending letter",
+               pad.name == "AA");
+        gp = GamepadState{};
+        gp.b = true; // delete the last character
+        duke::game::name_entry_pad(pad, gp);
+        expect("pad name entry: B deletes the last character", pad.name == "A");
+        gp = GamepadState{};
+        gp.a = true; // finish (as ENTER)
+        const bool pad_done = duke::game::name_entry_pad(pad, gp);
+        expect("pad name entry: A finishes the entry", pad_done && pad.pressed);
+    }
 
     // --- M9: level transitions (sub_1f664 loc_1fd28 -> sub_1ed50) -------------
     duke::loaders::ResourceDir res(res_dir, duke::loaders::Episode::One);

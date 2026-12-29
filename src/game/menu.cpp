@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "game/screens.hpp"
 #include "renderer/palette.hpp"
 #include "renderer/renderer.hpp"
 #include "renderer/types.hpp"
@@ -71,6 +72,19 @@ constexpr int kQuitPromptY = 0x0c * 8;       // 96
 constexpr int kNoDemoPromptX = 0x1f * 8; // 248
 constexpr int kNoDemoPromptY = 0x0a * 8; // 80
 
+// M13: the gamepad cursor of the main menu. The selectable items are the rows
+// 9..19 of kMainMenuLines (11 items: the title and the dashes are skipped).
+// The item text starts in column 10 (column 7 + 3 leading spaces); the 16 px
+// cursor takes 2 character columns, so it stands in column 8 (x = 64) - its
+// right edge touches the text.
+constexpr int kMainItemFirstRow = 9;
+constexpr int kMainItemCount = 11;
+constexpr int kMainCursorX = 8 * 8; // column 8
+// The 16 px sprite on the 8 px text row: from the top of the text row (half a
+// character lower than the first variant - that one was not aligned with the
+// text).
+constexpr int kCursorYOffset = 0;
+
 } // namespace
 
 void Menu::reset()
@@ -82,6 +96,7 @@ void Menu::reset()
     pending_page_ = 0;
     switching_ = false;
     fade_ = kFadeSteps;
+    main_item_ = 0;
     reset_prompt();
 }
 
@@ -106,6 +121,8 @@ void Menu::show(Screen s, int page)
     pending_page_ = page;
     switching_ = false;
     fade_ = 0;
+    if (s == Screen::Main)
+        main_item_ = 0; // the cursor starts at the first item
     reset_prompt();
 }
 
@@ -128,6 +145,7 @@ void Menu::debug_set_screen(Screen s, int page, Screen dialog_background)
     pending_page_ = page;
     switching_ = false;
     fade_ = 0;
+    main_item_ = 0;
     reset_prompt();
 }
 
@@ -174,10 +192,11 @@ int Menu::prompt_y() const
     return -1;
 }
 
-Menu::Result Menu::update(uint8_t sc)
+Menu::Result Menu::update(uint8_t sc, const platform::GamepadState& gp)
 {
-    // The hint sub_23150 blinks independently of the input.
-    if (has_prompt() && !prompt_pressed_)
+    // The hint sub_23150 and the main-menu cursor blink independently of the
+    // input.
+    if ((has_prompt() && !prompt_pressed_) || screen_ == Screen::Main)
         ++prompt_step_;
 
     // The fade: the fade out -> the change of the screen -> the fade in
@@ -196,7 +215,7 @@ Menu::Result Menu::update(uint8_t sc)
         fade_ = std::max(0, fade_ - kFadePerFrame);
         return Result{};
     }
-    if (sc == 0)
+    if (sc == 0 && !gp.any())
         return Result{};
 
     // The dialog/message is drawn over the previous screen (sub_245fe,
@@ -210,9 +229,9 @@ Menu::Result Menu::update(uint8_t sc)
     switch (screen_) {
     case Screen::Title:
         // The title screen: Q/Esc - the question about the exit, any other
-        // - the menu.
+        // - the menu. Gamepad: A - the menu, Start/B - the question.
         remember_background();
-        if (sc == kScQ || sc == kScEsc)
+        if (sc == kScQ || sc == kScEsc || gp.start || gp.b)
             show(Screen::QuitConfirm); // sub_245fe over the title, without
                                        // the fade
         else
@@ -220,49 +239,63 @@ Menu::Result Menu::update(uint8_t sc)
                                 // the title
         return Result{};
 
-    case Screen::Main:
+    case Screen::Main: {
+        // M13: the gamepad moves the cursor over the 11 items (cyclic), A
+        // confirms the item, B exits (like Q/Esc). The keyboard hot keys
+        // work as in the original and do not depend on the cursor.
+        if (gp.up)
+            main_item_ = (main_item_ + kMainItemCount - 1) % kMainItemCount;
+        if (gp.down)
+            main_item_ = (main_item_ + 1) % kMainItemCount;
+        int item = -1;
         switch (sc) {
         case kScS:      // S)tart a new game
         case kScEnter:  // Enter
         case kScSpace:  // Space
-            return Result{Result::Kind::StartGame};
+            item = 0;
+            break;
         case kScR:      // R)estore an old game (sub_10a96, M9)
-            return Result{Result::Kind::RestoreGame};
+            item = 1;
+            break;
         case kScI:      // I)nstructions
-            request(Screen::Story, 0);
+            item = 2;
             break;
         case kScO:      // O)rdering information
-            request(Screen::Ordering1);
+            item = 3;
             break;
         case kScG:      // G)ame setup (sub_109fa) — M10
-            return Result{Result::Kind::GameSetup};
+            item = 4;
+            break;
         case kScH:      // H)igh scores (sub_22620) — M9
-            return Result{Result::Kind::HighScores};
+            item = 5;
+            break;
         case kScP:      // P)reviews/Main Demo!
-            return Result{Result::Kind::MainDemo};
+            item = 6;
+            break;
         case kScV:      // V)iew user demo
-            remember_background();
-            if (user_demo_)
-                return Result{Result::Kind::UserDemo};
-            show(Screen::NoUserDemo); // sub_216f9: over the menu, without
-                                      // the fade
+            item = 7;
             break;
         case kScT:      // T)itle screen
-            request(Screen::Title);
+            item = 8;
             break;
         case kScC:      // C)redits
-            request(Screen::Credits);
+            item = 9;
             break;
         case kScQ:      // Q)uit to DOS
         case kScEsc:
-            remember_background();
-            show(Screen::QuitConfirm); // sub_245fe over the menu, without
-                                       // the fade
+            item = 10;
             break;
         default:
             break;
         }
-        return Result{};
+        if (item < 0 && gp.a)
+            item = main_item_; // the selected item
+        if (item < 0 && (gp.b || gp.start))
+            item = 10; // exit: QuitConfirm, as Q/Esc
+        if (item < 0)
+            return Result{};
+        return activate_main_item(item);
+    }
 
     case Screen::Credits:
         request(Screen::Main); // loc_111cc: the fade out -> the title+the
@@ -288,10 +321,10 @@ Menu::Result Menu::update(uint8_t sc)
         return Result{};
 
     case Screen::NoUserDemo:
-        // sub_216f9: waits for the ENTER (0x1c); the other keys restart
-        // the animation of the hint (sub_23150 is called anew).
+        // sub_216f9: waits for the ENTER (0x1c; on the pad - A); the other
+        // keys restart the animation of the hint (sub_23150 is called anew).
         prompt_step_ = 0;
-        if (sc == kScEnter) {
+        if (sc == kScEnter || gp.a) {
             prompt_pressed_ = true;
             request(Screen::Main); // loc_111cc
         }
@@ -299,9 +332,9 @@ Menu::Result Menu::update(uint8_t sc)
 
     case Screen::QuitConfirm:
         // sub_245fe: sub_23150 draws the final frame at any pressing;
-        // 'Y' (0x15) - the exit, otherwise the return to the menu.
+        // 'Y' (or A on the pad) - the exit, otherwise the return to the menu.
         prompt_pressed_ = true;
-        if (sc == kScY)
+        if (sc == kScY || gp.a)
             return Result{Result::Kind::Quit};
         if (under_ == Screen::Title)
             show(Screen::Main); // loc_10f46: the menu immediately over the
@@ -310,6 +343,54 @@ Menu::Result Menu::update(uint8_t sc)
             request(Screen::Main); // loc_111cc: the fade out -> the
                                    // title+the menu -> the fade in
         return Result{};
+    }
+    return Result{};
+}
+
+// M13: the action of the main-menu item: the keyboard hot keys and the gamepad
+// cursor (A) go through this one place. item - the index in the rows 9..19 of
+// kMainMenuLines: 0 S)tart, 1 R)estore, 2 I)nstructions, 3 O)rdering,
+// 4 G)ame setup, 5 H)igh scores, 6 P)reviews, 7 V)iew user demo, 8 T)itle,
+// 9 C)redits, 10 Q)uit.
+Menu::Result Menu::activate_main_item(int item)
+{
+    switch (item) {
+    case 0:
+        return Result{Result::Kind::StartGame};
+    case 1:
+        return Result{Result::Kind::RestoreGame};
+    case 2:
+        request(Screen::Story, 0);
+        break;
+    case 3:
+        request(Screen::Ordering1);
+        break;
+    case 4:
+        return Result{Result::Kind::GameSetup};
+    case 5:
+        return Result{Result::Kind::HighScores};
+    case 6:
+        return Result{Result::Kind::MainDemo};
+    case 7:
+        // sub_216f9 over the menu, without the fade.
+        under_ = Screen::Main;
+        if (user_demo_)
+            return Result{Result::Kind::UserDemo};
+        show(Screen::NoUserDemo);
+        break;
+    case 8:
+        request(Screen::Title);
+        break;
+    case 9:
+        request(Screen::Credits);
+        break;
+    case 10:
+        // sub_245fe over the menu, without the fade.
+        under_ = Screen::Main;
+        show(Screen::QuitConfirm);
+        break;
+    default:
+        break;
     }
     return Result{};
 }
@@ -363,6 +444,11 @@ void Menu::draw_main(renderer::Renderer& r) const
     r.draw_image(ScreenImageId::Title, 0, 0);
     draw_window(r, 2, 8);
     draw_lines(r, duke::data::kMainMenuLines, std::size(duke::data::kMainMenuLines));
+    // M13: the gamepad cursor - the OBJECT1 16x16 blinking pointer
+    // (sub_23150) to the left of the selected item.
+    const int row = kMainItemFirstRow + main_item_;
+    screens::draw_prompt_px(r, prompt_step_, /*pressed=*/false,
+                            kMainCursorX, row * 8 + kCursorYOffset);
 }
 
 void Menu::draw_text_page(renderer::Renderer& r, const duke::data::MenuTextPage& page) const

@@ -80,6 +80,28 @@ void spawn_death_chunks(WorldState& s, uint16_t idx)
     }
 }
 
+// M13: the gamepad cursor of the HelpMenu window: the selectable items are
+// kHelpMenuLines[2..6] (rows 7..11, col 2 + 6 leading spaces = the text starts
+// in column 8). The 16 px cursor takes 2 columns -> column 6 (x = 48); the
+// 16 px sprite is centered on the 8 px text row (y = row * 8 - 4).
+constexpr int kHelpItemFirstLine = 2;
+constexpr int kHelpItemCount = 5;
+// M13: the gamepad cursor of the Game Setup window: kGameSetupLines[1..4]
+// (rows 8..11); the text starts in column 8, the cursor - column 6.
+constexpr int kSetupItemFirstLine = 1;
+constexpr int kSetupItemCount = 4;
+// The menu cursor column (before the page shift dialog_page_ - 2) and the
+// vertical offset of the 16 px sprite on the 8 px text row: the sprite is
+// drawn from the top of the text row (half a character lower than the first
+// variant - that one was not aligned with the text).
+constexpr int kMenuCursorCol = 6;
+constexpr int kCursorYOffset = 0;
+// M13: the slot choice of SaveSlot/RestoreSlot with the pad: the digit is
+// drawn after the line "      Choose (1-9):" (col 2 + 6 spaces + 13 characters
+// = column 27 of the page-2 layout, the row 10 of that line).
+constexpr int kSlotChoiceCol = 27;
+constexpr int kSlotChoiceRow = 10;
+
 } // namespace
 
 Game::Game(platform::SdlApp& app)
@@ -708,12 +730,14 @@ void Game::draw_frame()
 void Game::update_menu()
 {
     if (menu_.fading()) {
+        input_.take_gamepad(); // M13: the pad input is ignored during the fade
         menu_.update(0);
         return;
     }
 
     const uint8_t sc = input_.take_pending_make();
-    const Menu::Result r = menu_.update(sc);
+    const platform::GamepadState gp = input_.take_gamepad();
+    const Menu::Result r = menu_.update(sc, gp);
 
     switch (r.kind) {
     case Menu::Result::Kind::None:
@@ -797,8 +821,9 @@ void Game::enter_intro()
 void Game::update_intro()
 {
     const uint8_t sc = input_.take_pending_make();
+    const platform::GamepadState gp = input_.take_gamepad();
     const bool released = input_.pending_break();
-    if (!intro_.update(sc, released))
+    if (!intro_.update(sc, released, gp.any()))
         return;
     // sub_20685 return 1 -> sub_205f5 -> sub_1efc5: game from level 1 +
     // recording to buffer A (ds:0x0098 = 1 -> USERDEMO.DNx, ds:0x03A3 = 0).
@@ -923,10 +948,12 @@ void Game::update_exit_confirm()
 {
     ++prompt_step_;
     const uint8_t sc = input_.take_pending_make();
-    if (sc == 0)
+    const platform::GamepadState gp = input_.take_gamepad();
+    if (sc == 0 && !gp.any())
         return;
     prompt_pressed_ = true;
-    if (sc == 0x15) { // 'Y'
+    // 'Y' (or A on the pad) - exit; any other key / B - back to the game.
+    if (sc == 0x15 || (sc == 0 && gp.a)) {
         end_session();
         return;
     }
@@ -952,10 +979,12 @@ void Game::update_game_over()
 {
     ++prompt_step_;
     const uint8_t sc = input_.take_pending_make();
-    if (sc == 0)
+    const platform::GamepadState gp = input_.take_gamepad();
+    if (sc == 0 && !gp.any())
         return;
     prompt_pressed_ = true;
-    if (sc != 0x1c) // ENTER (sub_23150: waiting for 0x1c)
+    // ENTER (sub_23150: waiting for 0x1c); on the pad - A.
+    if (sc != 0x1c && !(sc == 0 && gp.a))
         return;
     // M10: loc_203f2 -> sub_1efc5 -> sub_22a7d(0x554C = 'T'): return to the
     // last main hallway from savedT.dn1; if the file is missing — "Game not
@@ -981,9 +1010,16 @@ void Game::update_highscore_entry()
 {
     ++name_entry_.prompt_step;
     const uint8_t sc = input_.take_pending_make();
-    if (sc == 0)
+    const platform::GamepadState gp = input_.take_gamepad();
+    if (sc == 0 && !gp.any())
         return;
-    if (!name_entry_key(name_entry_, sc))
+    // M13: the keyboard (scan codes) and the pad (an independent channel).
+    bool done = false;
+    if (sc != 0)
+        done = name_entry_key(name_entry_, sc);
+    if (gp.any())
+        done = name_entry_pad(name_entry_, gp);
+    if (!done)
         return;
 
     scores_insert(data_.highscores, name_entry_.index, name_entry_.score,
@@ -1013,6 +1049,7 @@ void Game::update_highscores()
     // loc_111cc (exit from 'H' to the menu): sub_20a89 (fade out) -> sub_23b96
     // (title) -> sub_2466c/sub_2419e (window) -> sub_20916 (fade in).
     if (highscores_exiting_) {
+        input_.take_gamepad();
         highscores_fade_ = std::min(16, highscores_fade_ + 4);
         if (highscores_fade_ >= 16) {
             highscores_exiting_ = false;
@@ -1023,7 +1060,8 @@ void Game::update_highscores()
 
     ++prompt_step_;
     const uint8_t sc = input_.take_pending_make();
-    if (sc == 0)
+    const platform::GamepadState gp = input_.take_gamepad();
+    if (sc == 0 && !gp.any())
         return;
     prompt_pressed_ = true;
     if (highscores_over_menu_) {
@@ -1107,7 +1145,8 @@ void Game::update_pause()
 {
     ++prompt_step_;
     const uint8_t sc = input_.take_pending_make();
-    if (sc == 0)
+    const platform::GamepadState gp = input_.take_gamepad();
+    if (sc == 0 && !gp.any())
         return;
     prompt_pressed_ = true;
     // sub_21ad2: the sub_23150 prompt returns on any key (in the original
@@ -1149,7 +1188,8 @@ void Game::update_hint_toggle()
 {
     ++prompt_step_;
     const uint8_t sc = input_.take_pending_make();
-    if (sc == 0)
+    const platform::GamepadState gp = input_.take_gamepad();
+    if (sc == 0 && !gp.any())
         return;
     prompt_pressed_ = true;
     phase_ = toggle_return_;
@@ -1197,7 +1237,8 @@ void Game::update_sound_toggle()
 {
     ++prompt_step_;
     const uint8_t sc = input_.take_pending_make();
-    if (sc == 0)
+    const platform::GamepadState gp = input_.take_gamepad();
+    if (sc == 0 && !gp.any())
         return;
     prompt_pressed_ = true;
     phase_ = toggle_return_;
@@ -1231,6 +1272,7 @@ void Game::enter_help_menu()
     dialog_over_menu_ = false;
     dialog_page_ = 2;
     phase_ = GameState::HelpMenu;
+    help_item_ = 0; // M13: the gamepad cursor starts at the first item
     reset_ui_prompt();
     ui_frame_ = 0;
     if (log_)
@@ -1241,41 +1283,78 @@ void Game::update_help_menu()
 {
     ++prompt_step_;
     const uint8_t sc = input_.take_pending_make();
-    if (sc == 0)
+    const platform::GamepadState gp = input_.take_gamepad();
+    if (sc == 0 && !gp.any())
         return;
+
+    // M13: the pad moves the cursor over the 5 items (cyclic); the keyboard
+    // hot keys work as in the original and do not depend on the cursor.
+    if (gp.up)
+        help_item_ = (help_item_ + kHelpItemCount - 1) % kHelpItemCount;
+    if (gp.down)
+        help_item_ = (help_item_ + 1) % kHelpItemCount;
+
+    int item = -1;
     switch (sc) {
     case 0x01: // Esc
     case 0x39: // Space
     case 0x1c: // Enter -> loc_10e04: close the help menu
-        prompt_pressed_ = true;
-        phase_ = GameState::Playing;
-        reset_ui_prompt();
+        item = kHelpItemCount;
         break;
     case 0x1f: // S)ave a game -> sub_10cc1 (only in main hallways)
+        item = 0;
+        break;
+    case 0x17: // I)nstructions -> sub_227c1 ("Instructions" screen, M12)
+        item = 1;
+        break;
+    case 0x22: // G)ame Setup -> sub_109fa
+        item = 2;
+        break;
+    case 0x23: // H)igh scores -> sub_22620 over the game frame
+        item = 3;
+        break;
+    case 0x44: // F10) Restart Level -> ds:0x0094 -> sub_21dc6
+        item = 4;
+        break;
+    default:
+        break; // other keys — help-menu loop (sub_10cee loc_10d34)
+    }
+    if (item < 0 && gp.a)
+        item = help_item_; // the selected item
+    if (item < 0 && (gp.b || gp.start))
+        item = kHelpItemCount; // close the help menu
+    if (item < 0)
+        return;
+
+    switch (item) {
+    case 0: // S)ave a game (sub_10cc1 -> sub_10ac1)
         prompt_pressed_ = true;
         if (world_.level_stage % 2 != 0)
             enter_save_slot();
         else
             enter_save_not_allowed(); // sub_22490
         break;
-    case 0x23: // H)igh scores -> sub_22620 over the game frame
-        prompt_pressed_ = true;
-        enter_help_highscores();
-        break;
-    case 0x22: // G)ame Setup -> sub_109fa
-        prompt_pressed_ = true;
-        enter_game_setup(GameState::HelpMenu);
-        break;
-    case 0x17: // I)nstructions -> sub_227c1 ("Instructions" screen, M12)
+    case 1:
         prompt_pressed_ = true;
         enter_instructions();
         break;
-    case 0x44: // F10) Restart Level -> ds:0x0094 -> sub_21dc6
+    case 2:
+        prompt_pressed_ = true;
+        enter_game_setup(GameState::HelpMenu);
+        break;
+    case 3:
+        prompt_pressed_ = true;
+        enter_help_highscores();
+        break;
+    case 4:
         prompt_pressed_ = true;
         enter_restart_confirm();
         break;
-    default:
-        break; // other keys — help-menu loop (sub_10cee loc_10d34)
+    default: // loc_10e04: close the help menu
+        prompt_pressed_ = true;
+        phase_ = GameState::Playing;
+        reset_ui_prompt();
+        break;
     }
 }
 
@@ -1287,6 +1366,11 @@ void Game::draw_help_menu()
     draw_dialog(2, data::kHelpWindowTopRow, data::kHelpWindowRows,
                 data::kHelpMenuLines, std::size(data::kHelpMenuLines),
                 data::kHelpPromptCol, data::kHelpPromptRow);
+    // M13: the gamepad cursor - the OBJECT1 16x16 blinking pointer
+    // (sub_23150) to the left of the selected item.
+    const int row = data::kHelpMenuLines[kHelpItemFirstLine + help_item_].row;
+    screens::draw_prompt_px(*renderer_, prompt_step_, /*pressed=*/false,
+                            kMenuCursorCol * 8, row * 8 + kCursorYOffset);
     renderer_->present();
 }
 
@@ -1303,7 +1387,8 @@ void Game::update_help_highscores()
 {
     ++prompt_step_;
     const uint8_t sc = input_.take_pending_make();
-    if (sc == 0)
+    const platform::GamepadState gp = input_.take_gamepad();
+    if (sc == 0 && !gp.any())
         return;
     prompt_pressed_ = true;
     phase_ = GameState::Playing; // loc_10e04
@@ -1325,6 +1410,7 @@ void Game::enter_save_slot()
     dialog_over_menu_ = false;
     dialog_page_ = 2;
     phase_ = GameState::SaveSlot;
+    slot_choice_ = 1; // M13: the pad slot cursor
     reset_ui_prompt();
     ui_frame_ = 0;
     if (log_)
@@ -1335,21 +1421,48 @@ void Game::update_save_slot()
 {
     ++prompt_step_;
     const uint8_t sc = input_.take_pending_make();
-    if (sc == 0)
+    const platform::GamepadState gp = input_.take_gamepad();
+    if (sc == 0 && !gp.any())
         return;
+    // M13: the pad has no digits - DPAD_UP/DPAD_DOWN cycle the slot 1..9, A
+    // confirms it, B cancels (as a non-digit key).
+    if (gp.up)
+        slot_choice_ = (slot_choice_ + 7) % 9 + 1;
+    if (gp.down)
+        slot_choice_ = slot_choice_ % 9 + 1;
+    if (sc == 0 && !gp.a && !gp.b)
+        return; // only the cursor moved
+
     prompt_pressed_ = true;
     char slot = 0;
     bool ok = false;
-    if (save::slot_from_scancode(sc, slot) && res_) {
-        // sub_10cc1 -> sub_10ac1: write "saved<slot><suffix>".
-        ok = save::write_slot(res_->dir(), slot, res_->suffix(), world_, int(episode_));
-        if (log_) {
-            std::cout << "[game] save '" << save::slot_file_name(slot, res_->suffix())
-                      << "': " << (ok ? "ok" : "failed") << "\n";
+    if (sc != 0) {
+        if (save::slot_from_scancode(sc, slot) && res_) {
+            // sub_10cc1 -> sub_10ac1: write "saved<slot><suffix>".
+            ok = save::write_slot(res_->dir(), slot, res_->suffix(), world_,
+                                  int(episode_));
+            if (log_) {
+                std::cout << "[game] save '"
+                          << save::slot_file_name(slot, res_->suffix())
+                          << "': " << (ok ? "ok" : "failed") << "\n";
+            }
+        } else if (log_) {
+            std::cout << "[game] save: incorrect number (sc 0x" << std::hex
+                      << int(sc) << std::dec << ")\n";
+        }
+    } else if (gp.a) {
+        slot = static_cast<char>('0' + slot_choice_);
+        if (res_) {
+            ok = save::write_slot(res_->dir(), slot, res_->suffix(), world_,
+                                  int(episode_));
+            if (log_) {
+                std::cout << "[game] save '"
+                          << save::slot_file_name(slot, res_->suffix())
+                          << "': " << (ok ? "ok" : "failed") << "\n";
+            }
         }
     } else if (log_) {
-        std::cout << "[game] save: incorrect number (sc 0x" << std::hex << int(sc)
-                  << std::dec << ")\n";
+        std::cout << "[game] save: cancelled (B)\n";
     }
     enter_save_result(ok);
 }
@@ -1362,7 +1475,19 @@ void Game::draw_save_slot()
     draw_dialog(2, data::kSaveSlotWindowTopRow, data::kSaveSlotWindowRows,
                 data::kSaveSlotLines, std::size(data::kSaveSlotLines),
                 data::kSaveSlotPromptCol, data::kSaveSlotPromptRow);
+    draw_slot_choice();
     renderer_->present();
+}
+
+// M13: the slot chosen by the pad (the digit after "Choose (1-9):").
+void Game::draw_slot_choice()
+{
+    if (!renderer_)
+        return;
+    const int delta = dialog_page_ - 2;
+    const char digit[2] = {static_cast<char>('0' + slot_choice_), '\0'};
+    renderer_->draw_text(renderer::FontId::Game, digit,
+                         (kSlotChoiceCol + delta) * 8, kSlotChoiceRow * 8);
 }
 
 // sub_21619 (success) / sub_21677 (error); waiting for ENTER.
@@ -1380,10 +1505,12 @@ void Game::update_save_result()
 {
     ++prompt_step_;
     const uint8_t sc = input_.take_pending_make();
-    if (sc == 0)
+    const platform::GamepadState gp = input_.take_gamepad();
+    if (sc == 0 && !gp.any())
         return;
     prompt_pressed_ = true;
-    if (sc != 0x1c) // sub_21619/sub_21677: waiting for ENTER
+    // sub_21619/sub_21677: waiting for ENTER; on the pad - A.
+    if (sc != 0x1c && !(sc == 0 && gp.a))
         return;
     // Success: sub_21619 -> loc_10e04 (help menu closed, return to the game).
     // Error: sub_21677 -> loc_10d05 (back to the help menu).
@@ -1423,7 +1550,8 @@ void Game::update_save_not_allowed()
 {
     ++prompt_step_;
     const uint8_t sc = input_.take_pending_make();
-    if (sc == 0)
+    const platform::GamepadState gp = input_.take_gamepad();
+    if (sc == 0 && !gp.any())
         return;
     prompt_pressed_ = true;
     phase_ = GameState::HelpMenu; // sub_10cee loc_10d05
@@ -1458,10 +1586,12 @@ void Game::update_restart_confirm()
 {
     ++prompt_step_;
     const uint8_t sc = input_.take_pending_make();
-    if (sc == 0)
+    const platform::GamepadState gp = input_.take_gamepad();
+    if (sc == 0 && !gp.any())
         return;
     prompt_pressed_ = true;
-    if (sc == 0x15) { // 'Y' -> loc_203f2: sub_1efc5 -> sub_22a7d(0x54)
+    // 'Y' (or A on the pad) -> loc_203f2: sub_1efc5 -> sub_22a7d(0x54)
+    if (sc == 0x15 || (sc == 0 && gp.a)) {
         if (restore_slot(save::kSlotTemp))
             return;
         enter_save_not_found(/*from_game_over=*/true);
@@ -1491,6 +1621,7 @@ void Game::enter_game_setup(GameState return_state)
     dialog_over_menu_ = (return_state == GameState::Menu);
     dialog_page_ = dialog_over_menu_ ? 7 : 2;
     phase_ = GameState::GameSetup;
+    setup_item_ = 0; // M13: the gamepad cursor starts at the first item
     reset_ui_prompt();
     ui_frame_ = 0;
     if (log_)
@@ -1501,26 +1632,62 @@ void Game::update_game_setup()
 {
     ++prompt_step_;
     const uint8_t sc = input_.take_pending_make();
-    if (sc == 0)
+    const platform::GamepadState gp = input_.take_gamepad();
+    if (sc == 0 && !gp.any())
         return;
+
+    // M13: the pad moves the cursor over the 4 items (cyclic); the keyboard
+    // hot keys work as in the original and do not depend on the cursor.
+    if (gp.up)
+        setup_item_ = (setup_item_ + kSetupItemCount - 1) % kSetupItemCount;
+    if (gp.down)
+        setup_item_ = (setup_item_ + 1) % kSetupItemCount;
+
+    int item = -1;
     switch (sc) {
     case 0x24: // J)oystick mode (sub_109df) — no joystick in the remake
-        if (log_)
-            std::cout << "[game] game setup: joystick mode (not supported)\n";
+        item = 0;
         break;
     case 0x25: // K)eyboard mode (sub_248e9) — key remap (M12)
-        prompt_pressed_ = true;
-        enter_key_remap();
+        item = 1;
         break;
     case 0x1f: // S)ound toggle (sub_21938) — return to Game Setup
-        enter_sound_toggle(GameState::GameSetup);
+        item = 2;
         break;
     case 0x23: // H)int toggle (sub_219d0) — return to Game Setup
-        enter_hint_toggle(GameState::GameSetup);
+        item = 3;
         break;
     case 0x1c: // Enter
     case 0x01: // Esc
     case 0x39: // Space -> exit Game Setup
+        item = kSetupItemCount;
+        break;
+    default:
+        break;
+    }
+    if (item < 0 && gp.a)
+        item = setup_item_; // the selected item
+    if (item < 0 && (gp.b || gp.start))
+        item = kSetupItemCount; // exit Game Setup
+    if (item < 0)
+        return;
+
+    switch (item) {
+    case 0:
+        if (log_)
+            std::cout << "[game] game setup: joystick mode (not supported)\n";
+        break;
+    case 1:
+        prompt_pressed_ = true;
+        enter_key_remap();
+        break;
+    case 2:
+        enter_sound_toggle(GameState::GameSetup);
+        break;
+    case 3:
+        enter_hint_toggle(GameState::GameSetup);
+        break;
+    default: // exit Game Setup
         prompt_pressed_ = true;
         phase_ = dialog_return_;
         dialog_return_ = GameState::Playing;
@@ -1529,8 +1696,6 @@ void Game::update_game_setup()
             dialog_page_ = 2;
         }
         reset_ui_prompt();
-        break;
-    default:
         break;
     }
 }
@@ -1543,6 +1708,14 @@ void Game::draw_game_setup()
     draw_dialog(dialog_page_, data::kGameSetupWindowTopRow, data::kGameSetupWindowRows,
                 data::kGameSetupLines, std::size(data::kGameSetupLines),
                 data::kGameSetupPromptCol, data::kGameSetupPromptRow);
+    // M13: the gamepad cursor - the OBJECT1 16x16 blinking pointer
+    // (sub_23150) to the left of the selected item (the column shifts with
+    // the page, as the text lines do).
+    const int delta = dialog_page_ - 2;
+    const int row = data::kGameSetupLines[kSetupItemFirstLine + setup_item_].row;
+    screens::draw_prompt_px(*renderer_, prompt_step_, /*pressed=*/false,
+                            (kMenuCursorCol + delta) * 8,
+                            row * 8 + kCursorYOffset);
     renderer_->present();
 }
 
@@ -1552,6 +1725,7 @@ void Game::enter_restore_slot()
     dialog_over_menu_ = true;
     dialog_page_ = 7;
     phase_ = GameState::RestoreSlot;
+    slot_choice_ = 1; // M13: the pad slot cursor
     reset_ui_prompt();
     ui_frame_ = 0;
     if (log_)
@@ -1562,12 +1736,32 @@ void Game::update_restore_slot()
 {
     ++prompt_step_;
     const uint8_t sc = input_.take_pending_make();
-    if (sc == 0)
+    const platform::GamepadState gp = input_.take_gamepad();
+    if (sc == 0 && !gp.any())
         return;
+    // M13: the pad has no digits - DPAD_UP/DPAD_DOWN cycle the slot 1..9, A
+    // loads it, B returns to the main menu (as a non-digit key).
+    if (gp.up)
+        slot_choice_ = (slot_choice_ + 7) % 9 + 1;
+    if (gp.down)
+        slot_choice_ = slot_choice_ % 9 + 1;
+    if (sc == 0 && !gp.a && !gp.b)
+        return; // only the cursor moved
+
     prompt_pressed_ = true;
     char slot = 0;
-    if (!save::slot_from_scancode(sc, slot)) {
-        // sub_20685 loc_20822: not a digit 1..9 -> return to the main menu.
+    if (sc != 0) {
+        if (!save::slot_from_scancode(sc, slot)) {
+            // sub_20685 loc_20822: not a digit 1..9 -> return to the main menu.
+            dialog_over_menu_ = false;
+            dialog_page_ = 2;
+            phase_ = GameState::Menu;
+            reset_ui_prompt();
+            return;
+        }
+    } else if (gp.a) {
+        slot = static_cast<char>('0' + slot_choice_);
+    } else { // B - cancel: back to the main menu
         dialog_over_menu_ = false;
         dialog_page_ = 2;
         phase_ = GameState::Menu;
@@ -1588,6 +1782,7 @@ void Game::draw_restore_slot()
     draw_dialog(7, data::kRestoreSlotWindowTopRow, data::kRestoreSlotWindowRows,
                 data::kRestoreSlotLines, std::size(data::kRestoreSlotLines),
                 data::kRestoreSlotPromptCol, data::kRestoreSlotPromptRow);
+    draw_slot_choice();
     renderer_->present();
 }
 
@@ -1607,7 +1802,8 @@ void Game::enter_save_not_found(bool from_game_over, bool over_restore_slot)
 void Game::update_save_not_found()
 {
     const uint8_t sc = input_.take_pending_make();
-    if (sc == 0)
+    const platform::GamepadState gp = input_.take_gamepad();
+    if (sc == 0 && !gp.any())
         return;
     prompt_pressed_ = true;
     enter_menu();
@@ -1670,7 +1866,8 @@ void Game::update_instructions()
 {
     ++prompt_step_;
     const uint8_t sc = input_.take_pending_make();
-    if (sc == 0)
+    const platform::GamepadState gp = input_.take_gamepad();
+    if (sc == 0 && !gp.any())
         return;
     prompt_pressed_ = true;
     // sub_227c1 -> loc_10e04: help menu closed, return to the game.
@@ -1733,8 +1930,24 @@ void Game::update_key_remap()
 {
     ++prompt_step_;
     const uint8_t sc = input_.take_pending_make();
-    if (sc == 0)
+    const platform::GamepadState gp = input_.take_gamepad();
+    if (sc == 0 && !gp.any())
         return;
+    if (sc == 0) {
+        // M13: the pad has no keys to remap - A/B act as ESC (exit to Game
+        // Setup / cancel the capture), the other buttons are ignored.
+        if (!gp.a && !gp.b)
+            return;
+        if (!remap_capture_) {
+            phase_ = GameState::GameSetup;
+            remap_capture_ = false;
+            reset_ui_prompt();
+            return;
+        }
+        remap_capture_ = false;
+        reset_ui_prompt();
+        return;
+    }
     if (!remap_capture_) {
         // loc_24974: ESC (0x01) — exit back to Game Setup.
         if (sc == 0x01) {
@@ -1854,10 +2067,12 @@ void Game::update_secret_dialog()
 {
     ++prompt_step_;
     const uint8_t sc = input_.take_pending_make();
-    if (sc == 0)
+    const platform::GamepadState gp = input_.take_gamepad();
+    if (sc == 0 && !gp.any())
         return;
     prompt_pressed_ = true;
-    if (sc != 0x1c) // waiting for ENTER (ds:0xA0FA != 0x1c — loop again)
+    // waiting for ENTER (ds:0xA0FA != 0x1c — loop again); on the pad - A.
+    if (sc != 0x1c && !(sc == 0 && gp.a))
         return;
     // Other keys, as in the original, do not close the screen.
     // The next request of the same frame (the original after returning from the screen
@@ -2046,22 +2261,26 @@ void Game::run(uint64_t max_frames)
                 world_.demo.play_mode = 0;
                 world_.demo.record_mode = 0;
                 input_.take_pending_make();
+                input_.take_gamepad();
                 enter_menu();
                 continue;
             }
             if (r == UpdateResult::GameOver) {
                 input_.take_pending_make();
+                input_.take_gamepad();
                 enter_game_over();
                 continue;
             }
             if (r == UpdateResult::Finale) {
                 // sub_1f664 loc_204da -> sub_1f2b7 (episode finale scene).
                 input_.take_pending_make();
+                input_.take_gamepad();
                 enter_finale();
                 continue;
             }
             if (r == UpdateResult::SessionEnd) {
                 input_.take_pending_make();
+                input_.take_gamepad();
                 end_session();
                 continue;
             }
@@ -2070,6 +2289,7 @@ void Game::run(uint64_t max_frames)
                 // pressed in this frame is swallowed (like the ds:0xA0FA reset).
                 const uint8_t id = world_.secret_requests.pop_front();
                 input_.take_pending_make();
+                input_.take_gamepad();
                 enter_secret_dialog(static_cast<data::SecretScreen>(id));
                 continue;
             }
@@ -2080,8 +2300,9 @@ void Game::run(uint64_t max_frames)
             // even stages only), Esc/Q — quit (sub_245fe). In demo mode
             // S/F1/F10/quit are unavailable (as in the original).
             const uint8_t sc = input_.take_pending_make();
+            const platform::GamepadState gp = input_.take_gamepad();
             const bool in_demo = world_.demo.play_mode != 0;
-            if (sc != 0) {
+            if (sc != 0 || gp.any()) {
                 if (sc == 0x19) { // P — pause
                     enter_pause();
                     continue;
@@ -2101,7 +2322,7 @@ void Game::run(uint64_t max_frames)
                     enter_sound_toggle(GameState::Playing);
                     continue;
                 }
-                if (sc == 0x3b) { // F1 — help menu
+                if (sc == 0x3b || gp.select) { // F1 / Select — help menu
                     enter_help_menu();
                     continue;
                 }
@@ -2111,7 +2332,7 @@ void Game::run(uint64_t max_frames)
                         continue;
                     }
                 }
-                if (sc == 0x01 || sc == 0x10) { // Esc/Q — quit
+                if (sc == 0x01 || sc == 0x10 || gp.start) { // Esc/Q/Start — quit
                     enter_exit_confirm();
                     continue;
                 }

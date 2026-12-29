@@ -100,8 +100,11 @@ void set_window_icon(SDL_Window* window)
 
 SdlApp::SdlApp(const char* title, int width, int height)
 {
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
-        fail("SDL_Init(SDL_INIT_VIDEO) failed");
+    // M13: SDL_INIT_GAMEPAD - the gamepad events of SDL3 (no pad is fine:
+    // the game works with the keyboard only).
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
+        if (!SDL_Init(SDL_INIT_VIDEO))
+            fail("SDL_Init(SDL_INIT_VIDEO) failed");
     }
 
     window_ = SDL_CreateWindow(title, width, height, SDL_WINDOW_RESIZABLE);
@@ -130,10 +133,15 @@ SdlApp::SdlApp(const char* title, int width, int height)
     SDL_SetRenderVSync(renderer_, 0);
 
     update_output_size();
+    open_first_gamepad();
 }
 
 SdlApp::~SdlApp()
 {
+    if (gamepad_) {
+        SDL_CloseGamepad(gamepad_);
+        gamepad_ = nullptr;
+    }
     if (renderer_) {
         SDL_DestroyRenderer(renderer_);
         renderer_ = nullptr;
@@ -155,6 +163,32 @@ void SdlApp::update_output_size()
     }
 }
 
+void SdlApp::open_first_gamepad()
+{
+    int count = 0;
+    SDL_JoystickID* ids = SDL_GetGamepads(&count);
+    if (!ids)
+        return;
+    for (int i = 0; i < count && !gamepad_; ++i)
+        gamepad_ = SDL_OpenGamepad(ids[i]);
+    SDL_free(ids);
+}
+
+void SdlApp::open_gamepad(SDL_JoystickID id)
+{
+    // Only one pad at a time (the first one wins).
+    if (!gamepad_)
+        gamepad_ = SDL_OpenGamepad(id);
+}
+
+void SdlApp::close_gamepad(SDL_JoystickID id)
+{
+    if (gamepad_ && SDL_GetGamepadID(gamepad_) == id) {
+        SDL_CloseGamepad(gamepad_);
+        gamepad_ = nullptr;
+    }
+}
+
 void SdlApp::dispatch_event(const SDL_Event& e)
 {
     if (event_cb_)
@@ -173,6 +207,12 @@ void SdlApp::dispatch_event(const SDL_Event& e)
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
     case SDL_EVENT_WINDOW_RESIZED:
         update_output_size();
+        break;
+    case SDL_EVENT_GAMEPAD_ADDED:
+        open_gamepad(e.gdevice.which);
+        break;
+    case SDL_EVENT_GAMEPAD_REMOVED:
+        close_gamepad(e.gdevice.which);
         break;
     default:
         break;

@@ -78,9 +78,11 @@ public:
     //              ds:0xA0FA of the original;
     //   released - whether there was the fixing of the release of the key
     //              after the last make (ds:0xA0FA & 0x80,
-    //              Input::pending_break()).
+    //              Input::pending_break());
+    //   pad_key  - a gamepad button was pressed in this frame (M13: an
+    //              independent channel, the pad is not turned into scan codes).
     // Returns true when the intro is finished (the stage Done).
-    bool update(uint8_t sc, bool released);
+    bool update(uint8_t sc, bool released, bool pad_key = false);
 
     // Draw the current frame of the intro (the logical coordinates 320x200).
     void draw(renderer::Renderer& r) const;

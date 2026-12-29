@@ -82,14 +82,22 @@ inline int prompt_frame(int step, bool pressed)
     return step % kPromptAnimFrames;
 }
 
-// sub_23150: hint at position (col, row) in 8x8 character cells.
-inline void draw_prompt(renderer::Renderer& r, int step, bool pressed, int col, int row)
+// sub_23150: the blinking cursor sprite at pixel coordinates. The menu cursor
+// is drawn from the top of the item text row (y = row * 8): the 16x16 sprite
+// then reads aligned with the 8 px text of the item.
+inline void draw_prompt_px(renderer::Renderer& r, int step, bool pressed, int x, int y)
 {
     const int frame = prompt_frame(step, pressed);
     if (frame < 0)
         return;
     const uint16_t offset = static_cast<uint16_t>(kPromptOffset + frame * 0xA0);
-    r.draw_sprite(renderer::object_bank_sprite(offset), col * 8, row * 8);
+    r.draw_sprite(renderer::object_bank_sprite(offset), x, y);
+}
+
+// sub_23150: hint at position (col, row) in 8x8 character cells.
+inline void draw_prompt(renderer::Renderer& r, int step, bool pressed, int col, int row)
+{
+    draw_prompt_px(r, step, pressed, col * 8, row * 8);
 }
 
 } // namespace duke::game::screens

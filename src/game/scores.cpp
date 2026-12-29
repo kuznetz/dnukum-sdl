@@ -64,6 +64,32 @@ bool name_entry_key(NameEntry& st, uint8_t sc)
     return false;
 }
 
+bool name_entry_pad(NameEntry& st, const platform::GamepadState& gp)
+{
+    if (!gp.any())
+        return false;
+    st.pad = true;
+    st.prompt_step = 0;
+    if (gp.a) { // A — the entry is finished (as ENTER)
+        st.pressed = true;
+        return true;
+    }
+    if (gp.b) { // B — delete the last character (as Backspace)
+        if (!st.name.empty())
+            st.name.pop_back();
+        return false;
+    }
+    if (gp.up) // DPAD_UP/DPAD_DOWN — the pending letter A..Z (cyclic)
+        st.pad_letter = (st.pad_letter + 25) % 26;
+    if (gp.down)
+        st.pad_letter = (st.pad_letter + 1) % 26;
+    if (gp.select && st.name.size() < size_t(data::kNameMaxLen)) {
+        // SELECT — append the pending letter to the name.
+        st.name.push_back(static_cast<char>('A' + st.pad_letter));
+    }
+    return false;
+}
+
 int scores_qualify_index(const loaders::HighScores& hs, uint32_t score)
 {
     // sub_11298: di = 0..7; the entry does not qualify if entry_score > score
@@ -106,6 +132,12 @@ void draw_name_entry(renderer::Renderer& r, const NameEntry& st)
     // Hint sub_23150(col = 15 + len, row = 11).
     const int col = data::kNameEntryPromptCol + static_cast<int>(st.name.size());
     screens::draw_prompt(r, st.prompt_step, st.pressed, col, data::kNameEntryRow);
+    // M13: the pending letter of the pad — right after the hint cursor.
+    if (st.pad && !st.pressed && st.name.size() < size_t(data::kNameMaxLen)) {
+        const char pending[2] = {static_cast<char>('A' + st.pad_letter), '\0'};
+        r.draw_text(renderer::FontId::Game, pending, (col + 1) * 8,
+                    data::kNameEntryRow * 8);
+    }
 }
 
 void draw_scores_table(renderer::Renderer& r, const loaders::HighScores& hs,

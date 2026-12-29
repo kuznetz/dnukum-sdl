@@ -52,10 +52,11 @@ void Intro::reset_prompt()
     prompt_pressed_ = false;
 }
 
-bool Intro::update(uint8_t sc, bool released)
+bool Intro::update(uint8_t sc, bool released, bool pad_key)
 {
     if (stage_ == Stage::Done)
         return true;
+    const bool key = sc != 0 || pad_key; // "any key" (the keyboard or the pad)
 
     // The fades: the fade out -> the change of the stage -> the fade in
     // (sub_20a89 -> sub_20916).
@@ -92,7 +93,7 @@ bool Intro::update(uint8_t sc, bool released)
         // sub_23150: the animation of the hint and the waiting for the key.
         if (!prompt_pressed_)
             ++prompt_step_;
-        if (sc != 0) {
+        if (key) {
             prompt_pressed_ = true; // the final frame 0x37A0
             // sub_20a89 -> sub_23e48 (duke.dnx) -> sub_20916.
             switching_ = true;
@@ -112,7 +113,7 @@ bool Intro::update(uint8_t sc, bool released)
     case Stage::DukeDialog:
         if (!prompt_pressed_)
             ++prompt_step_;
-        if (sc != 0) {
+        if (key) {
             prompt_pressed_ = true;
             stage_ = Stage::Flash; // sub_208e9(0x14)
             flash_ = 0;

@@ -213,6 +213,8 @@ private:
     void enter_help_highscores();
     void update_help_highscores(); void draw_help_highscores();
     void enter_save_slot();  void update_save_slot();  void draw_save_slot();
+    // M13: the slot chosen by the pad (the digit after "Choose (1-9):").
+    void draw_slot_choice();
     void enter_save_result(bool ok);
     void update_save_result(); void draw_save_result();
     void enter_save_not_allowed();
@@ -303,6 +305,13 @@ private:
     // and new-key capture mode (sub_2304F).
     bool remap_capture_ = false;
     int remap_action_ = 0; // 0..5: up, down, left, right, fire, jump
+
+    // M13: the gamepad cursor of the HelpMenu and GameSetup windows (the
+    // item index) and the slot choice 1..9 of SaveSlot/RestoreSlot (the pad
+    // has no digit keys).
+    int help_item_ = 0;
+    int setup_item_ = 0;
+    int slot_choice_ = 1;
 
     // M12: opened secret screen (SecretDialog): hint or stage notes.
     data::SecretScreen secret_screen_ = data::SecretScreen::None;

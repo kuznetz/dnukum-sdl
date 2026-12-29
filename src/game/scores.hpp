@@ -19,6 +19,7 @@
 #include <string_view>
 
 #include "loaders/highscores_loader.hpp"
+#include "platform/gamepad.hpp"
 
 namespace duke::renderer {
 class Renderer;
@@ -44,6 +45,8 @@ struct NameEntry {
     std::string name;      // entered name (up to 10 characters)
     int prompt_step = 0;   // hint animation sub_23150
     bool pressed = false;  // ENTER pressed -> final hint frame
+    bool pad = false;      // M13: the pad was used (the pending letter is drawn)
+    int pad_letter = 0;    // M13: the pending letter 0..25 ('A'..'Z')
 };
 
 // sub_111e4: PC set 1 scan code -> name character ('A'..'Z', ' '), 0 = not a character.
@@ -52,6 +55,13 @@ char name_entry_char(uint8_t sc);
 // sub_111e4: processing one make scan code. Returns true on ENTER
 // (entry finished, name in st.name).
 bool name_entry_key(NameEntry& st, uint8_t sc);
+
+// M13: the gamepad in the name entry (an independent channel, the pad is not
+// turned into scan codes): DPAD_UP/DPAD_DOWN cycle the pending letter A..Z,
+// SELECT appends it to the name, B deletes the last character (as
+// Backspace), A finishes the entry (as ENTER). Returns true when the entry
+// is finished (name in st.name).
+bool name_entry_pad(NameEntry& st, const platform::GamepadState& gp);
 
 // --- drawing M9 screens (logical 320x200) ------------------------------
 
