@@ -1,5 +1,8 @@
 # DNukum SDL
 
+<img src="icon/icon.jpg" title="" alt="icon" width="150">
+<img src="icon/screenshot.jpg" title="" alt="icon" height="150">
+
 A native remake of the Duke Nukem 1991, with modern engine,
 replicating the original game logic without DOS emulation.
 
