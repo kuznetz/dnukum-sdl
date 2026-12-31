@@ -62,9 +62,12 @@ struct PlayerState {
     uint8_t blink_timer = 0x15;
     // ds:0x6379 - the hit flag (triggers death when blink_timer == 0).
     uint8_t hit = 0;
-    // ds:0xA679 - special effect: 0 = none, 1 = fire, 2 = ice.
+    // ds:0xA679 - the "somersault" (flip) effect of the super jump boots:
+    // 0 = none, 1 = the left flip (sprites 0x0E..0x14), 2 = the right flip
+    // (sprites 0x15..0x1B). Set on the jump start by the LEFT/RIGHT key
+    // (sub_127e7 loc_12c50..loc_12cac); purely cosmetic, no physics change.
     uint16_t effect = 0;
-    // ds:0xD144 - the effect frame timer (0..0x0D).
+    // ds:0xD144 - the flip frame timer (0..0x0D, 2 ticks per frame).
     uint16_t effect_timer = 0;
     // ds:0xA0F3 - the jump key was held in the previous frame (anti-repeat).
     uint8_t jump_held = 0;
@@ -72,7 +75,8 @@ struct PlayerState {
     uint8_t fire_held = 0;
     // ds:0xA0F8 - "super mode" (GOD): access to special tiles (sub_11cc2).
     uint16_t power = 0;
-    // ds:0x798A - the row of the jump-height table (0 - normal, 1 - GOD).
+    // ds:0x798A - the row of the jump-height table: 0 - the normal jump,
+    // 1 - the super jump boots (Box_JumpingBoots 0x3006, sub_1462C).
     uint16_t jump_row = 0;
 };
 
@@ -504,6 +508,40 @@ inline void set_hint_mode(WorldState& s, bool on)
     f.g5a11 = f.g5c6b = f.g5554 = f.g637e = f.g5ec8 = f.g555a = v;
     f.g555b = f.g68f7 = f.g555c = f.g5553 = f.g5555 = f.g5c6a = v;
     set_hint_flags(s, f);
+}
+
+// The persistent upgrades of the episode: the items which stay with the
+// player through the whole episode. The original keeps them in memory across
+// the level transition (sub_1ed50 does not touch them) and writes them to a
+// save (sub_10ac1 / sub_22a7d):
+//   ds:0x798A - the super jump boots (Box_JumpingBoots 0x3006, sub_1462c);
+//   ds:0xA0F8 - the grappling hook (Box_GrapplingHook 0x3008, sub_14c28);
+//   ds:0xCC82 - the robohand (Box_Robohand 0x3020, sub_160ad);
+//   ds:0xC295 - the firepower: the count of the shot table ds:0xCB6D (1..4),
+//               raised by Box_RaygunUpgrade 0x300F (sub_166df).
+// The temporary quest items are NOT a part of it: the access card
+// (ds:0xB3D4) and the four keys (ds:0x554F..0x5552) are cleared by sub_1ed50
+// when a level starts (they are still a part of a save snapshot).
+struct PersistentUpgrades {
+    uint16_t jump_boots = 0;     // ds:0x798A
+    uint16_t grappling_hook = 0; // ds:0xA0F8
+    uint16_t robohand = 0;       // ds:0xCC82
+    uint16_t firepower = 1;      // ds:0xC295 (the count of ds:0xCB6D)
+};
+
+inline PersistentUpgrades get_persistent_upgrades(const WorldState& s)
+{
+    return PersistentUpgrades{s.player.jump_row, s.player.power,
+                              s.spawn.gcc82,
+                              s.tables.by_base(0xCB6D).count()};
+}
+
+inline void set_persistent_upgrades(WorldState& s, const PersistentUpgrades& u)
+{
+    s.player.jump_row = u.jump_boots;
+    s.player.power = u.grappling_hook;
+    s.spawn.gcc82 = u.robohand;
+    s.tables.by_base(0xCB6D).set_count(u.firepower);
 }
 
 } // namespace duke::world

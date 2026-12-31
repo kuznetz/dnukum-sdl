@@ -1128,6 +1128,16 @@ int run_m9_check(const std::string& res_dir)
     s.timers.hud_counter = 7;
     s.death_anim = 0x1e;
     s.spawn.g0436 = 1;
+    // The persistent upgrades of the episode (boots, grappling hook,
+    // robohand, firepower) and the temporary quest items (the access card
+    // and the keys) around the transition.
+    s.player.jump_row = 1;
+    s.player.power = 1;
+    s.spawn.gcc82 = 1;
+    s.tables.by_base(0xCB6D).set_count(3);
+    s.spawn.gb3d4 = 1;  // the access card in the inventory
+    s.spawn.g554f = 1;  // the red key
+    s.spawn.g5552 = 1;  // the purple key
     const bool ok1 = duke::game::load_next_level(res, s, bd);
     expect("transition 1 -> 2 (stage 0 -> 1)",
            ok1 && s.level.number == 2 && s.level_stage == 1);
@@ -1135,6 +1145,13 @@ int run_m9_check(const std::string& res_dir)
            s.score == 12345 && s.timers.hud_counter == 7);
     expect("the transition/death flags are cleared",
            s.spawn.g0436 == 0 && s.death_anim == 0);
+    expect("the persistent upgrades survive the transition (sub_1ed50 keeps "
+           "ds:0x798A/0xA0F8/0xCC82/0xC295)",
+           s.player.jump_row == 1 && s.player.power == 1
+               && s.spawn.gcc82 == 1
+               && s.tables.by_base(0xCB6D).count() == 3);
+    expect("the temporary quest items are cleared by the transition (sub_1ed50)",
+           s.spawn.gb3d4 == 0 && s.spawn.g554f == 0 && s.spawn.g5552 == 0);
     int transitions = 0;
     bool seq_ok = true;
     while (duke::game::load_next_level(res, s, bd)) {
@@ -1307,6 +1324,11 @@ int run_m10_check(const std::string& res_dir)
     s.spawn.g5553 = 1;
     s.spawn.g68f7 = 1;
     s.spawn.gcc82 = 1;
+    // The temporary quest items of the level and the weapon upgrade.
+    s.spawn.gb3d4 = 1;  // the access card in the inventory (ds:0xB3D4)
+    s.spawn.g554f = 1;  // the red key (ds:0x554F)
+    s.spawn.g5552 = 1;  // the purple key (ds:0x5552)
+    s.tables.by_base(0xCB6D).set_count(3); // the firepower 1 -> 3 (ds:0xC295)
     s.level.cells.cells[123] = 0x0ABC; // the modified map cell
 
     uint16_t probe_base = 0;
@@ -1346,6 +1368,14 @@ int run_m10_check(const std::string& res_dir)
                && r.spawn.g68f7 == 1 && r.spawn.gcc82 == 1);
     expect("SpawnGlobals round-trip",
            std::memcmp(&r.spawn, &s.spawn, sizeof(s.spawn)) == 0);
+    // The persistent upgrades and the temporary quest items are in the save:
+    // the jumpsuit/hook/robohand/firepower and the access card + the keys.
+    expect("the persistent upgrades in the save (boots/hook/robohand/firepower)",
+           r.player.jump_row == 1 && r.player.power == 1
+               && r.spawn.gcc82 == 1
+               && r.tables.by_base(0xCB6D).count() == 3);
+    expect("the temporary quest items in the save (access card + keys)",
+           r.spawn.gb3d4 == 1 && r.spawn.g554f == 1 && r.spawn.g5552 == 1);
     expect("level map round-trip", r.level.cells.cells[123] == 0x0ABC);
     expect("entity table round-trip",
            probe_base != 0

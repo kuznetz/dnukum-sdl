@@ -21,6 +21,15 @@ The remake keeps the file names, the slot selection (`1`..`9`, the digits
   `SpawnGlobals` block, the level map cells and the entity tables. A restore
   reproduces the exact moment: the destroyed tiles, the killed/moved objects and
   the handler timers are restored too, without re-running the spawn.
+- **The inventory is a part of a save.** The original file stored none of the
+  inventory flags. The remake stores the whole `SpawnGlobals` block and the
+  entity tables, so the persistent upgrades (the super jump boots
+  `ds:0x798A`, the grappling hook `ds:0xA0F8`, the robohand `ds:0xCC82`, the
+  firepower `ds:0xC295` = the count of the table `ds:0xCB6D`) and the
+  temporary quest items of the level (the access card `ds:0xB3D4`, tile
+  `0x3033`, and the four keys `ds:0x554F..0x5552`, tiles `0x3044..0x3047`,
+  with the states of the key/lock tables `0x6B58` / `0xD157` / `0xB9DE`)
+  survive a save/restore.
 - **The episode is a real field.** The header stores the episode number (1..3),
   the slot file suffix is derived from it (`saved1.dn2` for episode 2) and the
   reader returns the stored episode instead of filtering on the session episode.

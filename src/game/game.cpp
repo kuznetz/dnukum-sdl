@@ -487,6 +487,11 @@ void Game::enter_stage(int stage, bool keep_progress)
     const uint32_t score = world_.score;
     const uint16_t lives = world_.timers.hud_counter;
     const world::HintFlags hint_flags = world::get_hint_flags(world_);
+    // The persistent upgrades of the episode (the boots ds:0x798A, the hook
+    // ds:0xA0F8, the robohand ds:0xCC82, the firepower ds:0xC295): a
+    // transition keeps them, a session start resets them.
+    const world::PersistentUpgrades upgrades =
+        world::get_persistent_upgrades(world_);
 
     // M11: demo buffers are loaded once (sub_1e97d from sub_1f5ad); they are
     // not re-read at session start (otherwise in-memory recorded demos would be
@@ -501,6 +506,8 @@ void Game::enter_stage(int stage, bool keep_progress)
         world_.timers.hud_counter = lives;
         // Hint flags live for the whole session (sub_1ed50 does not reset them).
         world::set_hint_flags(world_, hint_flags);
+        // The persistent upgrades live for the whole episode.
+        world::set_persistent_upgrades(world_, upgrades);
     } else {
         world_.score = 0;          // ds:0x68F8:0x68FA (sub_1efc5)
         world_.timers.hud_counter = 9; // ds:0x4ED4 == 9 (sub_1efc5)

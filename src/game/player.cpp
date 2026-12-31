@@ -264,12 +264,17 @@ void update(WorldState& s)
             p.on_ground = 0;
             p.jump_frame = 0;
             p.in_air = 0;
+            // sub_127e7 loc_12c50..loc_12cac: the flip with the jump boots is
+            // triggered by the movement direction held at the jump start
+            // (the LEFT key → ds:0xa679 = 1, the RIGHT key → ds:0xa679 = 2),
+            // only on the frame anim_phase (ds:0x0437) == 0 and only if a step
+            // in that direction is possible (sub_11bb7 / sub_11c3e).
             if (p.jump_row) {
                 if (s.timers.anim_phase == 0) {
-                    if (k.up && collision::can_move_left(s, x_world(), Y))
-                        p.effect = 1; // fire
-                    if (k.down && collision::can_move_right(s, x_world(), Y))
-                        p.effect = 2; // ice
+                    if (k.left && collision::can_move_left(s, x_world(), Y))
+                        p.effect = 1; // the left flip frames 0x0E..0x14
+                    if (k.right && collision::can_move_right(s, x_world(), Y))
+                        p.effect = 2; // the right flip frames 0x15..0x1B
                 }
             }
             sound(0x0D);
@@ -338,7 +343,10 @@ void update(WorldState& s)
             draw_frame(static_cast<uint16_t>(p.dir + p.anim));
     }
 
-    // loc_12ea9: frame in the air (8/9 — falling, 10/11 — jumping).
+    // loc_12ea9: frame in the air, chosen by the facing (dir: 0 = left,
+    // 4 = right) and by the phase: the ascent (in_air == 0) uses 8 (left) /
+    // 9 (dir + 5 = right), the fall (in_air == 1) uses 10 (left) /
+    // 11 (dir + 7 = right). The boots do not change these frames.
     if (!p.on_ground) {
         if (collision::air_below(s, x_world(), Y) && !p.effect && !p.climbing
             && !p.jump_timer && !p.hit) {
@@ -363,7 +371,10 @@ void update(WorldState& s)
             p.grounded = 1;
     }
 
-    // loc_12fc1: special-effect frames (fire 0x0E..0x14, ice 0x15..0x1B).
+    // loc_12fc1: the somersault (flip) frames of the jump boots — 7 frames,
+    // 2 ticks each: the left flip 0x0E..0x14 (effect 1), the right flip
+    // 0x15..0x1B (effect 2). The original draws them after the air frame, in
+    // the same order as here (the later draw wins).
     if (p.effect && !p.climbing && !p.jump_timer && !p.hit) {
         if (p.effect == 1 && p.effect_timer <= 0x0d)
             draw_frame(static_cast<uint16_t>(0x0e + (p.effect_timer >> 1)));

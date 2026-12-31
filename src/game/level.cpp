@@ -273,6 +273,13 @@ bool load_next_level(const loaders::ResourceDir& res,
 
     const uint32_t score = state.score;              // ds:0x68F8:0x68FA
     const uint16_t lives = state.timers.hud_counter; // ds:0x4ED4
+    // The persistent upgrades of the episode (the super jump boots, the
+    // grappling hook, the robohand and the firepower) stay with the player:
+    // sub_1ed50 does not reset ds:0x798A/0xA0F8/0xCC82/0xC295, only the
+    // temporary quest items (the access card ds:0xB3D4 and the four keys
+    // ds:0x554F..0x5552) are cleared on entering a level.
+    const world::PersistentUpgrades upgrades =
+        world::get_persistent_upgrades(state);
     // The demo buffers at the transition are not reloaded (sub_1ed50 does
     // not touch them): the playback continues through the boundary of the
     // level, the recording is stopped in the Game::level_transition
@@ -281,6 +288,7 @@ bool load_next_level(const loaders::ResourceDir& res,
         return false;
     state.score = score;
     state.timers.hud_counter = lives;
+    world::set_persistent_upgrades(state, upgrades);
     state.level_stage = static_cast<uint8_t>(next_stage);
     state.death_anim = 0;   // ds:0x03A1
     state.spawn.g0436 = 0;  // ds:0x0436

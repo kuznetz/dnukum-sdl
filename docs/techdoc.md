@@ -183,6 +183,26 @@ discrepancies were fixed (headless checks: `--m12-check`).
   `ds:0xA0F8` → `0x0B40` (grappling hook), `ds:0xCC82` → `0x2760`
   (robohand), `ds:0xB3D4` → `0x2800` (access card, disappears when the slot
   consumes it; the empty icon `0x4C40` of `sub_24459` is not drawn).
+  The four keys are the second row of icons (`draw_size_icons`, `sub_1C50F`,
+  `Y = 0x90`): `ds:0x554F..0x5552` → `0x4D80`/`0x4E20`/`0x4EC0`/`0x4F60`
+  (the empty slot is `0x4C40`); the weapon upgrade `0x300F` does not take an
+  inventory slot — it raises the count of the shot table `ds:0xCB6D`
+  (`ds:0xC295`, the firepower 1..4) drawn by `draw_weapon` (`sub_1144C`),
+  and the health is its own 8-slot bar (`draw_health`, `sub_1137E`,
+  `ds:0x4ED4`).
+- **Persistent and temporary items.** The persistent upgrades of the episode
+  — the super jump boots `0x3006` (`ds:0x798A`), the grappling hook `0x3008`
+  (`ds:0xA0F8`), the robohand `0x3020` (`ds:0xCC82`) and the firepower
+  (`ds:0xC295`) — stay with the player across the level transitions:
+  `sub_1ED50` does not reset them, so `load_next_level` keeps them through
+  `PersistentUpgrades` (`world/state.hpp`); the HUD panel shows them at the
+  start of the next level because it is rebuilt from the flags every frame.
+  The temporary quest items are cleared by the transition as in the
+  original (`sub_1ED50`): the access card `0x3033` (`ds:0xB3D4`), the four
+  keys `0x3044..0x3047` (`ds:0x554F..0x5552`, collected by `sub_1C63B`,
+  consumed by the locks `0x3048..0x304B` in `sub_1C749`) and the states of
+  the key/lock tables. Both groups are a part of an in-game save
+  (`docs/upgrades/ingame-saves.md`).
 - **Robohand `0x3020` / `0x3035` / `0x3036`.** `update_160ad` draws the
   picked robohand icon on the HUD panel instead of the world; the slot
   `update_1aeaa` (`ds:0x5307/0x5149/0x5000/0x52DB`) and the extendable
