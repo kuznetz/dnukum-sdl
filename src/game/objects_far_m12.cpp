@@ -232,7 +232,8 @@ void update_1462c(WorldState& s)
         s.player.jump_row = 1; // ds:0x798A
         spawn_effect_a(s, x, y, 0x03C0);
         add_score(s, 0x03E8);
-        // sub_228da(0x640) — icon on the HUD panel (the panel is built otherwise).
+        // sub_228da(0x640) — the icon on the HUD panel (hud::draw_hud draws
+        // it from ds:0x798A every frame).
         play_sound(s, 0x0C);
         return;
     }
@@ -271,7 +272,8 @@ void update_14c28(WorldState& s)
 
     if (collision::object_hits_player(s, x, y) && s.spawn.g052e) {
         s.player.power = 1; // ds:0xA0F8
-        // sub_228da(0xB40) — HUD icon.
+        // sub_228da(0xB40) — the icon on the HUD panel (hud::draw_hud draws
+        // it from ds:0xA0F8 every frame).
         spawn_effect_a(s, x, y, 0x03C0);
         add_score(s, 0x03E8);
         return;
@@ -313,7 +315,8 @@ void update_161f7(WorldState& s)
         s.spawn.gb3d4 = 1;
         spawn_effect_a(s, x, y, 0x03C0);
         add_score(s, 0x03E8);
-        // sub_2287c — access icon on the HUD panel.
+        // sub_2287c — the access-card icon on the HUD panel (hud::draw_hud
+        // draws it from ds:0xB3D4 while the card is in the inventory).
         play_sound(s, 0x0C);
         return;
     }

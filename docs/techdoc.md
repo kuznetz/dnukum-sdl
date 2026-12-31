@@ -157,6 +157,44 @@ duke_remake.exe --res original --menu-screen transition --frames 2 --screenshot 
 duke_remake.exe --res original --play --frames 120 --screenshot play.bmp
 ```
 
+## Object logic (access card, robohand, force fields)
+
+The map objects were re-checked against the original engine and the
+discrepancies were fixed (headless checks: `--m12-check`).
+
+- **Access card chain `0x3033` / `0x3034`.** `Box_AccessCard`
+  (`update_161f7`, `game/objects_far_m12.cpp`): the box (`Object +0x0000`)
+  opens with a shot (`sub_13EC8` → multi-sprite, `ds:0x053A = 1`, score
+  `0x01F4` + effect `0x0280` when there is no floor below), the opened card
+  is `Object +0x2800` (`object1` sprite 14); the pickup sets `ds:0xB3D4`,
+  score `0x03E8`, effect `0x03C0` and sound `0x0C`.
+  `Trigger_AccessCardSlot` (`update_1ad57`, `game/objects_m6.cpp`): the
+  coordinates are `ds:0x9D96` — X and `ds:0xA0B9` — Y, as the spawn
+  (`game/spawn.cpp`) sets them; X and Y were swapped, so the terminal never
+  reacted to the player. The slot consumes the card (`UP` + `ds:0xB3D4`),
+  zeroes the `+4` field of every `ds:0x726B` record (the vertical force
+  fields `0x3021`), sets `ds:0x7F04 = 0`, `ds:0x053C = 0`, `ds:0xB3D4 = 0`
+  and plays sound `0x1F`.
+- **HUD inventory** (`hud.cpp`, `draw_inventory_icons`): the collected
+  items are drawn on the panel every frame from the state flags (the
+  original painted them into the VGA memory once: `sub_228DA` into the next
+  slot `X = (0x1E + ds:0x9682)`, `sub_2287C` into the fixed slot
+  `X = 0x24`, both at `Y = 0xA0`): `ds:0x798A` → `0x0640` (jumping boots),
+  `ds:0xA0F8` → `0x0B40` (grappling hook), `ds:0xCC82` → `0x2760`
+  (robohand), `ds:0xB3D4` → `0x2800` (access card, disappears when the slot
+  consumes it; the empty icon `0x4C40` of `sub_24459` is not drawn).
+- **Robohand `0x3020` / `0x3035` / `0x3036`.** `update_160ad` draws the
+  picked robohand icon on the HUD panel instead of the world; the slot
+  `update_1aeaa` (`ds:0x5307/0x5149/0x5000/0x52DB`) and the extendable
+  bridge `update_1b064` (`ds:0x5316/0x5000/0xD574/0xD577`, cells `0x2FE0`)
+  match the original.
+- **Horizontal force field `0x301A`** (`update_17e32`,
+  `game/objects_far_m6.cpp`): verified — table `ds:0xB3D6` (stride 6, count
+  `ds:0x05C2`), 4-frame beam animation `Object +0x1F40`/`+0x21C0` with the
+  counter `ds:0x06ED` (`+0xA0`, reset at `0x280`), damage flag `ds:0x6379`
+  when the player is inside the field, hum sound `0x15` at
+  `ds:0x0437 == 0`.
+
 ## Status
 
 - Contour 1 (`Boot` + `Playing`), M0–M7 — done: rendering from atlases,

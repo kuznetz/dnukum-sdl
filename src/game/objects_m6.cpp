@@ -370,15 +370,17 @@ void update_141f2(WorldState& s)
 
 // ---------------------------------------------------------------------------
 // sub_1ad57 - the big device/door (ds:0x7F04, the coords
-// ds:0xA0B9/0x9D96)
+// ds:0x9D96 (X) / ds:0xA0B9 (Y), as the spawn sets them)
 // ---------------------------------------------------------------------------
 void update_1ad57(WorldState& s)
 {
     if (s.spawn.g7f04 == 0xFFFF)
         return;
 
-    const uint16_t x = s.spawn.ga0b9;
-    const uint16_t y = s.spawn.g9d96;
+    // sub_13bde(x, y) / sub_13e83(y, x): 0x9D96 is the X coordinate and
+    // 0xA0B9 is the Y coordinate (see loc_1e174 of sub_1cbf7).
+    const uint16_t x = s.spawn.g9d96;
+    const uint16_t y = s.spawn.ga0b9;
     if (outside(s, x, y))
         return;
 
@@ -406,9 +408,9 @@ void update_1ad57(WorldState& s)
         for (uint16_t i = 0; i < t.count(); ++i)
             t.set16(size_t(i) * 4 + 4, 0);
         s.spawn.g7f04 = 0;
-        // sub_24459 - the redrawing of the area of the object over the HUD;
-        // in the remake it is not needed (the layer of the HUD is assembled
-        // every frame).
+        // sub_24459 - the erasing of the card icon on the HUD panel (in the
+        // remake the panel is assembled every frame, so the icon disappears
+        // together with ds:0xB3D4 below - see hud::draw_hud).
         play_sound(s, 0x1F);
         s.spawn.g053c = 0;
         s.spawn.gb3d4 = 0;

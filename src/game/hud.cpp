@@ -137,6 +137,39 @@ void draw_size_icons(renderer::Renderer& r, const world::WorldState& s)
     }
 }
 
+// sub_228da / sub_2287c (208e:1ffa / 208e:1f9c): the icons of the items in the
+// inventory on the panel of the HUD, Y = ds:0x9B38 + 0xA0 (= 0xA0).
+// In the original the icons are drawn into the VGA memory once, at the pickup:
+//   sub_228da(seg, off) - into the next free slot (ds:0x9682 += 2):
+//                         X = (0x1E + ds:0x9682), i.e. 240, 256, 272 px;
+//   sub_2287c()         - the access card (Object 0x2800) into the fixed slot
+//                         X = 0x24 (288 px); sub_24459() erases it (0x4C40).
+// The remake assembles the panel every frame, so the icons are derived from
+// the flags of the state; the set and the order are the same as at the
+// refresh in sub_1efc5 / sub_1f664: super mode (ds:0x798A, 0x0640), the power
+// (ds:0xA0F8, 0x0B40), the robohand (ds:0xCC82, 0x2760). The access card
+// (ds:0xB3D4) is shown while the card is in the inventory and disappears when
+// the card slot 0x3034 consumes it.
+void draw_inventory_icons(renderer::Renderer& r, const world::WorldState& s)
+{
+    constexpr int kY = 0xA0; // ds:0x9B38 (0x0000) + 0xA0
+    const uint16_t items[3] = {
+        s.player.jump_row ? uint16_t(0x0640) : uint16_t(0), // Box_JumpingBoots
+        s.player.power ? uint16_t(0x0B40) : uint16_t(0),    // Box_GrapplingHook
+        s.spawn.gcc82 ? uint16_t(0x2760) : uint16_t(0),     // Box_Robohand
+    };
+    int slot = 0;
+    for (int i = 0; i < 3; ++i) {
+        if (items[i] == 0)
+            continue;
+        r.draw_sprite(renderer::object_bank_sprite(items[i]),
+                      (0x1E + 2 * slot) * 8, kY);
+        ++slot;
+    }
+    if (s.spawn.gb3d4) // sub_2287c: the access card in the inventory
+        r.draw_sprite(renderer::object_bank_sprite(0x2800), 0x24 * 8, kY);
+}
+
 // sub_1f664 (loc_2008b): at ds:0x4ED4 < 2 the indicators at (256/272, 40)
 // blink: on one page 0x3540/0x3560 (the color C), on the other -
 // 0x3480/0x34A0 (the color 1, drawn by the panel). In the remake there is
@@ -196,6 +229,7 @@ void draw_hud(renderer::Renderer& renderer, const world::WorldState& state,
     draw_health_blink(renderer, state, blink_phase); // sub_1f664 (loc_2008b)
     draw_health(renderer, state);                // sub_1137e
     draw_size_icons(renderer, state);            // sub_1c50f
+    draw_inventory_icons(renderer, state);       // sub_228da / sub_2287c
     draw_weapon(renderer, state);                // sub_1144c
 }
 

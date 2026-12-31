@@ -2147,8 +2147,8 @@ int run_m12_check(const std::string& res_dir)
         { // sub_1ad57 — Trigger_AccessCardSlot (ds:0x5553)
             WorldState b = base_state();
             b.spawn.g7f04 = 1;
-            b.spawn.ga0b9 = 0x4A;
-            b.spawn.g9d96 = 0x200;
+            b.spawn.g9d96 = 0x4A; // X (as the spawn sets it)
+            b.spawn.ga0b9 = 0x200; // Y
             b.spawn.g5553 = 1;
             one_shot("once: the card slot (sub_22101)", b,
                      &duke::game::objects::update_1ad57, SecretScreen::AccessCard);
@@ -2200,8 +2200,8 @@ int run_m12_check(const std::string& res_dir)
         { // sub_1ad57 — "Insert the ACCESS CARD" (ds:0x5555): only on UP
             WorldState b = base_state();
             b.spawn.g7f04 = 1;
-            b.spawn.ga0b9 = 0x4A;
-            b.spawn.g9d96 = 0x200;
+            b.spawn.g9d96 = 0x4A; // X
+            b.spawn.ga0b9 = 0x200; // Y
             b.spawn.g5555 = 1;
             duke::game::objects::update_1ad57(b);
             const bool no_key = (b.secret_requests.count == 0);

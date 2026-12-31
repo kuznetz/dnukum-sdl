@@ -847,7 +847,8 @@ void update_160ad(WorldState& s)
         spawn_effect_a(s, x, y, 0x03C0);
         add_score(s, 0x03E8);
         play_sound(s, 0x0C);
-        draw_world(s, SpriteBank::Object, 0x2760, x, y);
+        // sub_228da(0x2760) — the icon on the HUD panel, not in the world:
+        // hud::draw_hud() draws it from ds:0xCC82 every frame.
         return;
     }
 
